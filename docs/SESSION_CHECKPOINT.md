@@ -13,6 +13,15 @@ An Android-first creative studio for 3D modeling, animation, scene composition, 
 - The repository was initially empty. `AGENTS.md` is the working agreement.
 - Never develop directly on `main`.
 
+## New UI requirement — landscape Blender-inspired editor
+- The main editor must be landscape-first, not the current portrait single-column screen.
+- The central 3D viewport must dominate the workspace and be clearly wider than tall.
+- Use a left tool shelf, right Outliner/Properties dock, top application bar, and collapsible bottom Timeline/Asset Browser.
+- Design for Android touch and beginner clarity; take inspiration from Blender's workspace organization without copying its desktop UI.
+- Add grid/world axes, clear selection, viewport orbit/pan/zoom/focus, and practical transform tools as the renderer supports them.
+- Modeling, material, lighting, camera, asset, animation, and game-creation tools should live in organized contextual panels. Do not show nonfunctional controls.
+- Full UI specification: `docs/EDITOR_UX_SPEC.md`. This is a requirement; current APK remains portrait until implemented.
+
 ## Product requirements
 - Guided and advanced workflows for the same editable content.
 - Preset library across animation, models, materials, scenes/environments, game logic, and UI.
