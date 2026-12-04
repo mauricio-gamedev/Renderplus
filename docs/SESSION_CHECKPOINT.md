@@ -2,6 +2,14 @@
 
 Updated: 2026-12-03
 
+## New product requirement — preset library
+- The app must provide editable starter presets so beginners can create without already knowing the workflow.
+- Preset families: animation, models, materials, scenes/environments, game logic, and UI.
+- Users must be able to preview, apply non-destructively, customize beginner-facing controls, switch to advanced settings, undo, and save custom presets.
+- Animation presets must declare loop/one-shot behavior, duration, rig compatibility, bone mapping, and root-motion requirements. No silent broken retargeting.
+- Built-in starter content must work offline; imported presets must be validated and must not execute arbitrary code.
+- Detailed spec: `docs/PRESET_LIBRARY_SPEC.md`.
+
 ## Product target
 An Android-first creative studio that combines 3D modeling, animation, scene composition, and a path toward complete game creation. The primary differentiator is an approachable workflow for people with no modeling or animation background, with advanced controls available as they grow.
 
@@ -46,6 +54,14 @@ An Android-first creative studio that combines 3D modeling, animation, scene com
 - Workflow corrected to Gradle 8.14.3 and `actions/setup-java@v5`.
 - Rerun for commit `c17fb4e1792bcfcd560a9de7f11a635467793039` was observed in progress at the last check. Do not report the build as passing until a completed successful run and uploaded APK artifact are visible.
 
+## Preset library status
+- [x] Product/technical specification created in `docs/PRESET_LIBRARY_SPEC.md`.
+- [ ] Preset manifest schema and catalog service.
+- [ ] Working model/material presets.
+- [ ] Rig profiles, animation previews, and working animation presets.
+- [ ] Scene, game-logic, and UI preset families.
+- No preset feature is implemented in the current APK yet.
+
 ## Known limitations
 - The current viewport is a prototype renderer displaying cube primitives only.
 - No mesh editing, UVs, materials editor, skeleton/rigging, animation timeline, physics, visual scripting, or in-app game runtime yet.
@@ -59,3 +75,4 @@ An Android-first creative studio that combines 3D modeling, animation, scene com
 3. Verify that the `renderplus-debug-apk` artifact was uploaded.
 4. Provide the exact Actions artifact link for physical-device testing.
 5. After device testing, integrate Filament behind the rendering boundary and implement camera orbit/zoom, object selection, transforms, and additional primitives.
+6. Implement the preset catalog/manifest foundation, then ship working model and material presets before animation presets. Animation presets must wait for the rig/skeleton and timeline pipeline.
