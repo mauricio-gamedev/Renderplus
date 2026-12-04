@@ -9,8 +9,9 @@ An Android-first creative studio that combines 3D modeling, animation, scene com
 - Repository: `mauricio-gamedev/Renderplus`
 - Default branch: `main`
 - Development branch: `feat/android-editor-foundation`
+- Pull request: #1 — https://github.com/mauricio-gamedev/Renderplus/pull/1 (draft)
 - The repository was empty before this bootstrap. There was no previous source code, `AGENTS.md`, or checkpoint to preserve.
-- Initial implementation is being added as a feature branch and must be reviewed through a pull request.
+- `main` contains the bootstrap README; implementation changes are isolated on the feature branch.
 
 ## Technical direction
 - Kotlin + Jetpack Compose for the Android application and touch-first interface.
@@ -25,21 +26,36 @@ An Android-first creative studio that combines 3D modeling, animation, scene com
 - [x] Establish project documentation and contribution rules.
 - [x] Create Android app skeleton and CI workflow.
 - [x] Add an interactive 3D preview prototype.
-- [x] Add a minimal scene model and local save/load.
-- [ ] Run CI and produce a verified debug APK artifact.
+- [x] Add a minimal scene model and local JSON save/load.
+- [x] Add unit tests for scene document behavior.
+- [ ] Pass CI and produce a verified debug APK artifact.
 - [ ] Test installation and viewport behavior on a physical Android device.
 
 ## Implemented in this branch
-To be updated after CI results.
+- Android application package: `io.astromg01.renderplus`.
+- Compose editor shell with a dark visual theme and responsive workspace layout.
+- OpenGL ES preview with a rotating 3D cube.
+- Add-cube interaction and scene object count/list.
+- Scene save/load in app-private storage using a versioned JSON document.
+- Unit tests for starter scene, object addition, and empty scenes.
+- GitHub Actions workflow for tests, debug APK assembly, and artifact upload.
+- Repository working agreement in `AGENTS.md`.
+
+## Validation history
+- First CI attempt failed before compilation because Kotlin Gradle Plugin 2.5.0 requires Gradle 8.14 or newer while the workflow initially installed Gradle 8.13.
+- Workflow corrected to Gradle 8.14.3 and `actions/setup-java@v5`.
+- Rerun for commit `c17fb4e1792bcfcd560a9de7f11a635467793039` was observed in progress at the last check. Do not report the build as passing until a completed successful run and uploaded APK artifact are visible.
 
 ## Known limitations
 - The current viewport is a prototype renderer displaying cube primitives only.
 - No mesh editing, UVs, materials editor, skeleton/rigging, animation timeline, physics, visual scripting, or in-app game runtime yet.
 - GLB export and Godot project export are not implemented.
 - Touch orbit/zoom and full editor selection/manipulation are future viewport tasks.
+- Filament is not yet a runtime dependency; it is the planned production rendering engine.
 
 ## Exact next steps
-1. Verify the GitHub Actions build and unit tests.
-2. Fix every CI failure before marking the branch ready.
-3. Inspect the generated APK artifact and provide the user with the direct Actions link.
-4. After device testing, replace or extend the prototype renderer behind the rendering boundary with Filament and start the primitive/transform tool workflow.
+1. Check the newest GitHub Actions run for the latest feature-branch commit.
+2. Fix all compile/test failures and repeat CI until successful.
+3. Verify that the `renderplus-debug-apk` artifact was uploaded.
+4. Provide the exact Actions artifact link for physical-device testing.
+5. After device testing, integrate Filament behind the rendering boundary and implement camera orbit/zoom, object selection, transforms, and additional primitives.
