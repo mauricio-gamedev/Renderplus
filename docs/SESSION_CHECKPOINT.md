@@ -198,8 +198,10 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Sculpting, curves, UV unwrap/paint, imported image textures, material nodes, shadow maps, camera lens/Graph Editor, armatures, skin weights, IK, skeletal/facial animation, shape keys, physics, compositor/audio/video sequencing, MP4, GLB/glTF, and Godot export remain future roadmap work.
 - The initial 0.12.0 validation on commit `c591ac47e77ead8b726c801b1d383878d33d1525` compiled the app but found 7 unit-test failures: five parser tests exposed an Android JSONTokener object-conversion mismatch, the single-face extrusion test expected four quads instead of all ten resulting faces, and the executor integration test did not select a single face before inset.
 - Corrected parser handling by validating object prefixes and constructing `JSONObject` directly after checking for literal null; stringified arguments use the same safe path. The JVM test runtime was also using Android's mocked `org.json` stubs (which do not perform real parsing), so `org.json:json:20260814` is added as a test-only dependency; the Android app still uses platform `org.json`. Corrected the geometry test count and added explicit face selection before single-face inset. Follow-up commit validation is pending.
-- The next CI attempt (`47279452556`) ran 65 tests and left two expectation-only failures: the literal-null parser test still matched the earlier wording, and the film integration test expected five applied actions although it contains four operations. Both test expectations are now corrected; no app code change is required for these two failures.
-- Physical-device shader/AI/model editing verification for 0.12.0 is pending.
+- Final corrected commit `10eadba45f54a2860354b65360d4fd8766c48cf0` passed PR Actions run `47280102507`: all 65 unit tests, `assembleDebug`, and artifact upload succeeded.
+- Uploaded artifact `renderplus-debug-apk`, ID `15815221659`; it contains `app-debug.apk` (11,992,700 bytes). The APK has been extracted and verified as `Renderplus-Preview-0.12.0.apk` (SHA-256 `4043312e2c4704cb599ae2baf363056fc892856b4cb9d0b3024c1a41944a0297`).
+- The parallel push workflow `47280094324` has passed unit tests and is still running `assembleDebug`; PR workflow already proves the same commit can assemble and upload successfully.
+- Physical-device testing of null-provider handling, animated progress, mesh editing, save/reload, and GPU preview remains pending.
 
 
 ## Exact next steps
