@@ -2,15 +2,17 @@ package io.astromg01.renderplus.ai
 
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 
 internal object NativePlanJsonParser {
     fun providerContent(responseText: String): String {
-        val parsed = runCatching { JSONTokener(responseText).nextValue() }
+        val responseTextTrimmed = responseText.trim().removePrefix("\uFEFF")
+        if (!responseTextTrimmed.startsWith("{")) {
+            throw IllegalStateException(
+                "The provider response was not a JSON object (it may be null or another value). Check the selected model and endpoint."
+            )
+        }
+        val response = runCatching { JSONObject(responseTextTrimmed) }
             .getOrElse { throw IllegalStateException("The provider returned invalid JSON: " + (it.message ?: "parse failed")) }
-        val response = parsed as? JSONObject ?: throw IllegalStateException(
-            "The provider response was JSON null or another non-object value. Check the selected model and endpoint."
-        )
         when (val error = response.opt("error")) {
             is JSONObject -> throw IllegalStateException(error.stringOrNull("message") ?: "The AI provider rejected the request.")
             is String -> if (error.isNotBlank()) throw IllegalStateException(error.take(300))
@@ -42,14 +44,13 @@ internal object NativePlanJsonParser {
 
     fun parsePlan(content: String): NativeCreationPlan {
         val candidate = firstJsonObject(content)
-        val parsed = runCatching { JSONTokener(candidate).nextValue() }
-            .getOrElse { throw IllegalArgumentException("The AI returned invalid JSON: " + (it.message ?: "parse failed")) }
-        val root = parsed as? JSONObject ?: when (parsed) {
-            JSONObject.NULL -> throw IllegalStateException(
-                "The model returned JSON null instead of a creation plan. Try again or choose a model that follows the JSON tool format."
+        if (!candidate.trim().startsWith("{")) {
+            throw IllegalStateException(
+                "The model returned JSON null or another non-object value instead of a creation plan. Try again or choose a model that follows the JSON tool format."
             )
-            else -> throw IllegalStateException("The model response must be a JSON object containing an operations array.")
         }
+        val root = runCatching { JSONObject(candidate) }
+            .getOrElse { throw IllegalArgumentException("The AI returned invalid JSON: " + (it.message ?: "parse failed")) }
         val array = root.opt("operations") as? JSONArray
             ?: throw IllegalStateException("The model response has no valid operations array. Ask it to return native operations as JSON.")
         require(array.length() in 1..NativeToolCatalog.MAX_ACTIONS) {
@@ -196,7 +197,10 @@ internal object NativePlanJsonParser {
 
     private fun JSONObject.objectOrJsonString(key: String): JSONObject? = when (val value = opt(key)) {
         is JSONObject -> value
-        is String -> runCatching { JSONTokener(value).nextValue() as? JSONObject }.getOrNull()
+        is String -> {
+            val trimmed = value.trim()
+            if (!trimmed.startsWith("{")) null else runCatching { JSONObject(trimmed) }.getOrNull()
+        }
         else -> null
     }
 

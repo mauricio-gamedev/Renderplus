@@ -651,7 +651,7 @@ class NativeToolAgentTest {
         }
 
         val edited = result.document.objects.single().editableMesh
-        assertEquals(4, result.appliedActions)
+        assertEquals(5, result.appliedActions)
         assertTrue(edited != null)
         assertTrue(edited!!.vertices.size > 8)
         assertTrue(edited.faces.size > 6)

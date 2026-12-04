@@ -21,7 +21,7 @@ class EditableMeshTest {
         assertEquals(12, result.vertices.size)
         assertEquals(10, result.faces.size)
         assertEquals(1, result.selectedFaces.size)
-        assertEquals(4, result.faces.count { it.vertices.size == 4 })
+        assertEquals(10, result.faces.count { it.vertices.size == 4 })
         result.validate()
     }
 

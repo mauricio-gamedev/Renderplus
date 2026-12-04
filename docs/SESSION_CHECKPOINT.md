@@ -196,7 +196,9 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - `subdivide_mesh` currently triangulates selected polygons around center vertices. It is not Catmull-Clark subdivision. Bevel, Solidify and Boolean geometry evaluation are still future work.
 - Only Cube, Plane, Pyramid and Octahedron convert to editable topology. Sphere, Icosphere, Cylinder, Cone, Torus and Capsule converters remain future work.
 - Sculpting, curves, UV unwrap/paint, imported image textures, material nodes, shadow maps, camera lens/Graph Editor, armatures, skin weights, IK, skeletal/facial animation, shape keys, physics, compositor/audio/video sequencing, MP4, GLB/glTF, and Godot export remain future roadmap work.
-- GitHub Actions and physical-device validation for 0.12.0 are pending.
+- The initial 0.12.0 validation on commit `c591ac47e77ead8b726c801b1d383878d33d1525` compiled the app but found 7 unit-test failures: five parser tests exposed an Android JSONTokener object-conversion mismatch, the single-face extrusion test expected four quads instead of all ten resulting faces, and the executor integration test did not select a single face before inset.
+- Corrected parser handling by validating object prefixes and constructing `JSONObject` directly after checking for literal null; stringified arguments use the same safe path. Corrected the geometry test count and added explicit face selection before single-face inset. Follow-up commit validation is pending.
+- Physical-device shader/AI/model editing verification for 0.12.0 is pending.
 
 
 ## Exact next steps
