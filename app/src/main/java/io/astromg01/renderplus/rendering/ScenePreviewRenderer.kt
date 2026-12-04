@@ -3,48 +3,85 @@ package io.astromg01.renderplus.rendering
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import io.astromg01.renderplus.scene.PrimitiveType
 import io.astromg01.renderplus.scene.SceneObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.sin
 
 class ScenePreviewRenderer : GLSurfaceView.Renderer {
     @Volatile
     private var sceneObjects: List<SceneObject> = emptyList()
 
-    private lateinit var vertexBuffer: FloatBuffer
+    @Volatile
+    private var selectedObjectId: String? = null
+
+    @Volatile
+    private var cameraYaw = 0f
+
+    @Volatile
+    private var cameraPitch = 12f
+
+    @Volatile
+    private var cameraDistance = 7.2f
+
+    private val meshBuffers = mutableMapOf<PrimitiveType, FloatBuffer>()
+    private val meshVertexCounts = mutableMapOf<PrimitiveType, Int>()
     private var program = 0
     private var positionHandle = 0
     private var colorHandle = 0
     private var matrixHandle = 0
+    private var selectedHandle = 0
+
     private val projectionMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val modelViewMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
-    private var surfaceWidth = 1
-    private var surfaceHeight = 1
 
-    fun updateScene(objects: List<SceneObject>) {
+    fun updateScene(objects: List<SceneObject>, selectedId: String?) {
         sceneObjects = objects.toList()
+        selectedObjectId = selectedId
+    }
+
+    fun orbit(deltaX: Float, deltaY: Float) {
+        cameraYaw = (cameraYaw - deltaX * 0.35f) % 360f
+        cameraPitch = (cameraPitch + deltaY * 0.28f).coerceIn(-75f, 75f)
+    }
+
+    fun zoomBy(factor: Float) {
+        if (factor.isFinite() && factor > 0f) {
+            cameraDistance = (cameraDistance * factor).coerceIn(3.2f, 24f)
+        }
+    }
+
+    fun resetCamera() {
+        cameraYaw = 0f
+        cameraPitch = 12f
+        cameraDistance = 7.2f
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.055f, 0.067f, 0.09f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
 
-        vertexBuffer = ByteBuffer
-            .allocateDirect(CUBE_VERTICES.size * 4)
-            .order(ByteOrder.nativeOrder())
-            .asFloatBuffer()
-            .apply {
-                put(CUBE_VERTICES)
-                position(0)
+        meshBuffers.clear()
+        meshVertexCounts.clear()
+        PrimitiveType.values().forEach { primitive ->
+            val data = when (primitive) {
+                PrimitiveType.CUBE -> createCubeMesh()
+                PrimitiveType.SPHERE -> createSphereMesh()
+                PrimitiveType.CYLINDER -> createCylinderMesh()
             }
+            meshBuffers[primitive] = createBuffer(data)
+            meshVertexCounts[primitive] = data.size / FLOATS_PER_VERTEX
+        }
 
         val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
         val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
@@ -55,8 +92,10 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
             val linkStatus = IntArray(1)
             GLES20.glGetProgramiv(shaderProgram, GLES20.GL_LINK_STATUS, linkStatus, 0)
-            check(linkStatus[0] == GLES20.GL_TRUE) {
-                "Unable to link the 3D preview shader program"
+            if (linkStatus[0] != GLES20.GL_TRUE) {
+                val error = GLES20.glGetProgramInfoLog(shaderProgram)
+                GLES20.glDeleteProgram(shaderProgram)
+                error("Unable to link the 3D preview shader: $error")
             }
         }
 
@@ -66,17 +105,16 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         colorHandle = GLES20.glGetAttribLocation(program, "aColor")
         matrixHandle = GLES20.glGetUniformLocation(program, "uMvpMatrix")
+        selectedHandle = GLES20.glGetUniformLocation(program, "uSelected")
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        surfaceWidth = width.coerceAtLeast(1)
-        surfaceHeight = height.coerceAtLeast(1)
-        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        GLES20.glViewport(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
         Matrix.perspectiveM(
             projectionMatrix,
             0,
             42f,
-            surfaceWidth.toFloat() / surfaceHeight.toFloat(),
+            width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1).toFloat(),
             0.1f,
             100f
         )
@@ -86,37 +124,56 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         if (program == 0) return
 
-        GLES20.glUseProgram(program)
+        val yaw = Math.toRadians(cameraYaw.toDouble())
+        val pitch = Math.toRadians(cameraPitch.toDouble())
+        val distance = cameraDistance
+        val eyeX = (sin(yaw) * cos(pitch) * distance).toFloat()
+        val eyeY = (sin(pitch) * distance + 0.25).toFloat()
+        val eyeZ = (cos(yaw) * cos(pitch) * distance).toFloat()
+
         Matrix.setLookAtM(
             viewMatrix, 0,
-            0f, 0.2f, 7.2f,
+            eyeX, eyeY, eyeZ,
             0f, 0f, 0f,
             0f, 1f, 0f
         )
 
-        val elapsedSeconds = System.nanoTime() / 1_000_000_000f
-        val rotation = (elapsedSeconds * 18f) % 360f
-        vertexBuffer.position(0)
+        GLES20.glUseProgram(program)
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glEnableVertexAttribArray(colorHandle)
-        GLES20.glVertexAttribPointer(
-            positionHandle, 3, GLES20.GL_FLOAT, false, 24, vertexBuffer
-        )
-        vertexBuffer.position(3)
-        GLES20.glVertexAttribPointer(
-            colorHandle, 3, GLES20.GL_FLOAT, false, 24, vertexBuffer
-        )
 
         sceneObjects.forEach { item ->
+            val buffer = meshBuffers[item.primitive] ?: return@forEach
+            buffer.position(0)
+            GLES20.glVertexAttribPointer(
+                positionHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
+            )
+            buffer.position(3)
+            GLES20.glVertexAttribPointer(
+                colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
+            )
+            buffer.position(0)
+
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, item.x, item.y, item.z)
-            Matrix.rotateM(modelMatrix, 0, rotation, 0.35f, 1f, 0.15f)
+            Matrix.rotateM(modelMatrix, 0, item.rotationX, 1f, 0f, 0f)
+            Matrix.rotateM(modelMatrix, 0, item.rotationY, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, item.rotationZ, 0f, 0f, 1f)
             Matrix.scaleM(modelMatrix, 0, item.scale, item.scale, item.scale)
+
             Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
             Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
 
             GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvpMatrix, 0)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, VERTEX_COUNT)
+            GLES20.glUniform1f(
+                selectedHandle,
+                if (item.id == selectedObjectId) 1f else 0f
+            )
+            GLES20.glDrawArrays(
+                GLES20.GL_TRIANGLES,
+                0,
+                meshVertexCounts[item.primitive] ?: 0
+            )
         }
 
         GLES20.glDisableVertexAttribArray(positionHandle)
@@ -130,14 +187,132 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
         val status = IntArray(1)
         GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
-        check(status[0] == GLES20.GL_TRUE) {
-            "Unable to compile the 3D preview shader"
+        if (status[0] != GLES20.GL_TRUE) {
+            val error = GLES20.glGetShaderInfoLog(shader)
+            GLES20.glDeleteShader(shader)
+            error("Unable to compile the 3D preview shader: $error")
         }
         return shader
     }
 
+    private fun createBuffer(vertices: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(vertices.size * BYTES_PER_FLOAT)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+            .apply {
+                put(vertices)
+                position(0)
+            }
+
+    private fun createCubeMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.40f, 0.52f, 0.98f))
+        val p000 = point(-1f, -1f, -1f)
+        val p001 = point(-1f, -1f, 1f)
+        val p010 = point(-1f, 1f, -1f)
+        val p011 = point(-1f, 1f, 1f)
+        val p100 = point(1f, -1f, -1f)
+        val p101 = point(1f, -1f, 1f)
+        val p110 = point(1f, 1f, -1f)
+        val p111 = point(1f, 1f, 1f)
+
+        builder.quad(p001, p101, p111, p011)
+        builder.quad(p100, p000, p010, p110)
+        builder.quad(p000, p001, p011, p010)
+        builder.quad(p101, p100, p110, p111)
+        builder.quad(p010, p011, p111, p110)
+        builder.quad(p000, p100, p101, p001)
+        return builder.build()
+    }
+
+    private fun createSphereMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.30f, 0.78f, 0.75f))
+        val stacks = 14
+        val sectors = 20
+
+        fun spherePoint(v: Float, u: Float): FloatArray {
+            val theta = v * PI
+            val phi = u * 2.0 * PI
+            val ring = sin(theta)
+            return point(
+                (ring * cos(phi)).toFloat(),
+                cos(theta).toFloat(),
+                (ring * sin(phi)).toFloat()
+            )
+        }
+
+        for (stack in 0 until stacks) {
+            val v0 = stack.toFloat() / stacks
+            val v1 = (stack + 1).toFloat() / stacks
+            for (sector in 0 until sectors) {
+                val u0 = sector.toFloat() / sectors
+                val u1 = (sector + 1).toFloat() / sectors
+                val a = spherePoint(v0, u0)
+                val b = spherePoint(v1, u0)
+                val c = spherePoint(v1, u1)
+                val d = spherePoint(v0, u1)
+                builder.triangle(a, b, c)
+                builder.triangle(a, c, d)
+            }
+        }
+        return builder.build()
+    }
+
+    private fun createCylinderMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.66f, 0.43f, 0.91f))
+        val segments = 24
+        val radius = 0.78f
+        val bottomY = -1f
+        val topY = 1f
+        val bottomCenter = point(0f, bottomY, 0f)
+        val topCenter = point(0f, topY, 0f)
+
+        for (index in 0 until segments) {
+            val angle0 = 2.0 * PI * index / segments
+            val angle1 = 2.0 * PI * (index + 1) / segments
+            val bottom0 = point((cos(angle0) * radius).toFloat(), bottomY, (sin(angle0) * radius).toFloat())
+            val top0 = point((cos(angle0) * radius).toFloat(), topY, (sin(angle0) * radius).toFloat())
+            val bottom1 = point((cos(angle1) * radius).toFloat(), bottomY, (sin(angle1) * radius).toFloat())
+            val top1 = point((cos(angle1) * radius).toFloat(), topY, (sin(angle1) * radius).toFloat())
+
+            builder.quad(bottom0, bottom1, top1, top0)
+            builder.triangle(bottomCenter, bottom1, bottom0)
+            builder.triangle(topCenter, top0, top1)
+        }
+        return builder.build()
+    }
+
+    private class MeshBuilder(private val color: FloatArray) {
+        private val data = ArrayList<Float>()
+
+        fun triangle(a: FloatArray, b: FloatArray, c: FloatArray) {
+            vertex(a)
+            vertex(b)
+            vertex(c)
+        }
+
+        fun quad(a: FloatArray, b: FloatArray, c: FloatArray, d: FloatArray) {
+            triangle(a, b, c)
+            triangle(a, c, d)
+        }
+
+        private fun vertex(point: FloatArray) {
+            data.add(point[0])
+            data.add(point[1])
+            data.add(point[2])
+            data.add(color[0])
+            data.add(color[1])
+            data.add(color[2])
+        }
+
+        fun build(): FloatArray = data.toFloatArray()
+    }
+
     companion object {
-        private const val VERTEX_COUNT = 36
+        private const val FLOATS_PER_VERTEX = 6
+        private const val BYTES_PER_FLOAT = 4
+        private const val STRIDE_BYTES = FLOATS_PER_VERTEX * BYTES_PER_FLOAT
+
+        private fun point(x: Float, y: Float, z: Float) = floatArrayOf(x, y, z)
 
         private const val VERTEX_SHADER = """
             uniform mat4 uMvpMatrix;
@@ -152,49 +327,13 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
         private const val FRAGMENT_SHADER = """
             precision mediump float;
+            uniform float uSelected;
             varying vec3 vColor;
             void main() {
-                gl_FragColor = vec4(vColor, 1.0);
+                vec3 highlight = vec3(1.0, 0.78, 0.38);
+                vec3 color = mix(vColor, highlight, uSelected * 0.42);
+                gl_FragColor = vec4(color, 1.0);
             }
         """
-
-        private val CUBE_VERTICES = buildList {
-            val white = floatArrayOf(0.78f, 0.82f, 1f)
-            val blue = floatArrayOf(0.38f, 0.48f, 0.98f)
-            val cyan = floatArrayOf(0.34f, 0.83f, 0.83f)
-            val violet = floatArrayOf(0.62f, 0.43f, 0.95f)
-            val teal = floatArrayOf(0.28f, 0.65f, 0.70f)
-            val pale = floatArrayOf(0.83f, 0.87f, 0.96f)
-
-            val p000 = floatArrayOf(-1f, -1f, -1f)
-            val p001 = floatArrayOf(-1f, -1f, 1f)
-            val p010 = floatArrayOf(-1f, 1f, -1f)
-            val p011 = floatArrayOf(-1f, 1f, 1f)
-            val p100 = floatArrayOf(1f, -1f, -1f)
-            val p101 = floatArrayOf(1f, -1f, 1f)
-            val p110 = floatArrayOf(1f, 1f, -1f)
-            val p111 = floatArrayOf(1f, 1f, 1f)
-
-            fun vertex(point: FloatArray, color: FloatArray) {
-                add(point[0])
-                add(point[1])
-                add(point[2])
-                add(color[0])
-                add(color[1])
-                add(color[2])
-            }
-
-            fun face(a: FloatArray, b: FloatArray, c: FloatArray, d: FloatArray, color: FloatArray) {
-                vertex(a, color); vertex(b, color); vertex(c, color)
-                vertex(a, color); vertex(c, color); vertex(d, color)
-            }
-
-            face(p001, p101, p111, p011, cyan)
-            face(p100, p000, p010, p110, blue)
-            face(p000, p001, p011, p010, violet)
-            face(p101, p100, p110, p111, teal)
-            face(p010, p011, p111, p110, pale)
-            face(p000, p100, p101, p001, white)
-        }.toFloatArray()
     }
 }

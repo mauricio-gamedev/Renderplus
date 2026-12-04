@@ -1,12 +1,22 @@
 package io.astromg01.renderplus.scene
 
+enum class PrimitiveType(val displayName: String) {
+    CUBE("Cube"),
+    SPHERE("Sphere"),
+    CYLINDER("Cylinder")
+}
+
 data class SceneObject(
     val id: String,
     val name: String,
     val x: Float,
     val y: Float,
     val z: Float,
-    val scale: Float = 1f
+    val scale: Float = 1f,
+    val rotationX: Float = 0f,
+    val rotationY: Float = 0f,
+    val rotationZ: Float = 0f,
+    val primitive: PrimitiveType = PrimitiveType.CUBE
 )
 
 data class SceneDocument(
@@ -21,21 +31,34 @@ data class SceneDocument(
         )
     )
 ) {
-    fun addCube(): SceneDocument {
-        val nextNumber = (objects.size + 1).coerceAtLeast(1)
-        val column = (objects.size % 3) - 1
-        val row = objects.size / 3
+    fun addPrimitive(type: PrimitiveType): SceneDocument {
+        val nextNumber = (objects.mapNotNull {
+            it.id.substringAfterLast('-').toIntOrNull()
+        }.maxOrNull() ?: 0) + 1
 
-        val cube = SceneObject(
-            id = "cube-$nextNumber",
-            name = "Cube $nextNumber",
-            x = column * 2.25f,
-            y = (row % 2) * 1.6f - 0.4f,
-            z = 0f
+        val slot = objects.size + 1
+        val column = (slot % 3) - 1
+        val row = slot / 3
+
+        val item = SceneObject(
+            id = "${type.name.lowercase()}-$nextNumber",
+            name = if (nextNumber == 1) type.displayName else "${type.displayName} $nextNumber",
+            x = column * 2.15f,
+            y = (row % 2) * 1.75f,
+            z = -(row / 2) * 2.15f,
+            primitive = type
         )
 
-        return copy(objects = objects + cube)
+        return copy(objects = objects + item)
     }
+
+    fun updateObject(id: String, transform: (SceneObject) -> SceneObject): SceneDocument =
+        copy(objects = objects.map { item ->
+            if (item.id == id) transform(item) else item
+        })
+
+    fun removeObject(id: String): SceneDocument =
+        copy(objects = objects.filterNot { it.id == id })
 
     companion object {
         fun starter() = SceneDocument()

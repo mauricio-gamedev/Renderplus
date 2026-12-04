@@ -2,77 +2,65 @@
 
 Updated: 2026-12-03
 
-## New product requirement — preset library
-- The app must provide editable starter presets so beginners can create without already knowing the workflow.
-- Preset families: animation, models, materials, scenes/environments, game logic, and UI.
-- Users must be able to preview, apply non-destructively, customize beginner-facing controls, switch to advanced settings, undo, and save custom presets.
-- Animation presets must declare loop/one-shot behavior, duration, rig compatibility, bone mapping, and root-motion requirements. No silent broken retargeting.
-- Built-in starter content must work offline; imported presets must be validated and must not execute arbitrary code.
-- Detailed spec: `docs/PRESET_LIBRARY_SPEC.md`.
-
 ## Product target
-An Android-first creative studio that combines 3D modeling, animation, scene composition, and a path toward complete game creation. The primary differentiator is an approachable workflow for people with no modeling or animation background, with advanced controls available as they grow.
+An Android-first creative studio for 3D modeling, animation, scene composition, and complete game creation. The main differentiator is a beginner-friendly workflow that still allows advanced editing.
 
-## Repository state
+## Repository
 - Repository: `mauricio-gamedev/Renderplus`
 - Default branch: `main`
 - Development branch: `feat/android-editor-foundation`
 - Pull request: #1 — https://github.com/mauricio-gamedev/Renderplus/pull/1 (draft)
-- The repository was empty before this bootstrap. There was no previous source code, `AGENTS.md`, or checkpoint to preserve.
-- `main` contains the bootstrap README; implementation changes are isolated on the feature branch.
+- The repository was initially empty. `AGENTS.md` is the working agreement.
+- Never develop directly on `main`.
 
-## Technical direction
-- Kotlin + Jetpack Compose for the Android application and touch-first interface.
-- A dedicated rendering boundary. The first viewport is a lightweight OpenGL ES prototype; Filament is the planned production renderer once its asset/material pipeline is introduced.
-- A domain scene document separate from UI and rendering.
-- Local project persistence for early milestones.
-- GLB/glTF interchange and Godot project export are planned, not yet implemented.
-- GitHub Actions is the source of truth for repeatable build and unit-test validation.
+## Product requirements
+- Guided and advanced workflows for the same editable content.
+- Preset library across animation, models, materials, scenes/environments, game logic, and UI.
+- Presets must be previewable, non-destructive, editable after application, undoable, and work offline for built-in starter content.
+- Animation presets must declare rig compatibility, root-motion and loop/one-shot behavior. Do not apply unsupported animation to an arbitrary skeleton.
+- Full specification: `docs/PRESET_LIBRARY_SPEC.md`.
 
-## Current milestone
-**M0 — Android editor foundation**
-- [x] Establish project documentation and contribution rules.
-- [x] Create Android app skeleton and CI workflow.
-- [x] Add an interactive 3D preview prototype.
-- [x] Add a minimal scene model and local JSON save/load.
-- [x] Add unit tests for scene document behavior.
-- [ ] Pass CI and produce a verified debug APK artifact.
-- [ ] Test installation and viewport behavior on a physical Android device.
+## Technology direction
+- Kotlin + Jetpack Compose for Android.
+- Google Filament is the planned production rendering engine. A small OpenGL ES renderer currently provides the early viewport while Filament is not yet integrated.
+- Project/domain model and persistence remain separate from rendering and UI.
+- GLB/glTF is the planned 3D interchange format.
+- Godot is the first planned external game-engine target.
+- GitHub Actions is the build/test source of truth.
 
-## Implemented in this branch
+## Implemented now
 - Android application package: `io.astromg01.renderplus`.
-- Compose editor shell with a dark visual theme and responsive workspace layout.
-- OpenGL ES preview with a rotating 3D cube.
-- Add-cube interaction and scene object count/list.
-- Scene save/load in app-private storage using a versioned JSON document.
-- Unit tests for starter scene, object addition, and empty scenes.
-- GitHub Actions workflow for tests, debug APK assembly, and artifact upload.
-- Repository working agreement in `AGENTS.md`.
+- Dark, touch-first Compose editor UI.
+- OpenGL ES viewport with cube, sphere, and cylinder meshes.
+- One-finger orbit camera controls and two-finger pinch zoom, plus camera reset.
+- Selectable scene object list.
+- Add cube, sphere, and cylinder objects.
+- Editable position X/Y/Z, uniform scale, and Y rotation controls.
+- Delete selected object.
+- Versioned local JSON save/load, preserving primitive types and transforms while reading older files with cube defaults.
+- Unit tests for scene creation, adding primitives, transforms, and deletion.
+- Android CI configured for API 37 / AGP 9.1.1 / Gradle 9.3.1, Kotlin 2.5.0, and JDK 17.
 
-## Validation history
-- First CI attempt failed before compilation because Kotlin Gradle Plugin 2.5.0 requires Gradle 8.14 or newer while the workflow initially installed Gradle 8.13.
-- Workflow corrected to Gradle 8.14.3 and `actions/setup-java@v5`.
-- Rerun for commit `c17fb4e1792bcfcd560a9de7f11a635467793039` was observed in progress at the last check. Do not report the build as passing until a completed successful run and uploaded APK artifact are visible.
-
-## Preset library status
-- [x] Product/technical specification created in `docs/PRESET_LIBRARY_SPEC.md`.
-- [ ] Preset manifest schema and catalog service.
-- [ ] Working model/material presets.
-- [ ] Rig profiles, animation previews, and working animation presets.
-- [ ] Scene, game-logic, and UI preset families.
-- No preset feature is implemented in the current APK yet.
+## Current validation
+- Earlier CI attempts exposed three issues in sequence:
+  1. Gradle 8.13 was too old for Kotlin Gradle Plugin 2.5.0.
+  2. Kotlin 2.5.0 requires the typed `compilerOptions` DSL instead of legacy `kotlinOptions.jvmTarget`.
+  3. The selected current Compose BOM resolves AndroidX artifacts requiring AGP 9.1+ and compileSdk 37+.
+- Build configuration was upgraded to AGP 9.1.1, Gradle 9.3.1, API 37, and AGP built-in Kotlin. The new code/build must be validated by CI before claiming success.
+- No debug APK is considered verified until a successful CI run uploads `renderplus-debug-apk`.
 
 ## Known limitations
-- The current viewport is a prototype renderer displaying cube primitives only.
-- No mesh editing, UVs, materials editor, skeleton/rigging, animation timeline, physics, visual scripting, or in-app game runtime yet.
-- GLB export and Godot project export are not implemented.
-- Touch orbit/zoom and full editor selection/manipulation are future viewport tasks.
-- Filament is not yet a runtime dependency; it is the planned production rendering engine.
+- The viewport is an early OpenGL ES implementation, not yet Filament.
+- Object selection currently happens through the scene list, not direct tap-to-select in the viewport.
+- Only three primitive mesh types are available.
+- Transforms currently expose position X/Y/Z, uniform scale, and Y rotation; axis-specific scale and X/Z rotations can follow.
+- No editable mesh topology, UVs, PBR material editor, rigging, animation timeline, animation presets, physics, visual scripting, in-app game runtime, GLB export, or Godot export yet.
+- Preset library is specified but its runtime catalog is not implemented.
 
 ## Exact next steps
-1. Check the newest GitHub Actions run for the latest feature-branch commit.
-2. Fix all compile/test failures and repeat CI until successful.
-3. Verify that the `renderplus-debug-apk` artifact was uploaded.
-4. Provide the exact Actions artifact link for physical-device testing.
-5. After device testing, integrate Filament behind the rendering boundary and implement camera orbit/zoom, object selection, transforms, and additional primitives.
-6. Implement the preset catalog/manifest foundation, then ship working model and material presets before animation presets. Animation presets must wait for the rig/skeleton and timeline pipeline.
+1. Inspect the newest CI run for compile, unit-test, and APK packaging results; fix all failures.
+2. Verify the APK artifact exists and provide its exact Actions link for installation testing.
+3. Replace/extend the prototype renderer with Filament behind the existing rendering boundary.
+4. Add first working model/material presets that apply editable project objects.
+5. Implement the rig/skeleton and timeline pipeline before exposing animation presets.
+6. Add direct viewport selection, transform gizmos, and undo/redo.
