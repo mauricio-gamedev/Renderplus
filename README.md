@@ -15,7 +15,7 @@ The product is designed for beginners first without blocking advanced workflows 
 ## Android technology direction
 
 - Kotlin and Jetpack Compose for the touch-first application UI.
-- Google Filament for real-time 3D rendering.
+- OpenGL ES for the current preview renderer; Google Filament remains a future renderer evaluation, not an integrated dependency.
 - GLB/glTF as the primary interchange format for 3D assets.
 - A modular application architecture, introduced when module boundaries are useful and testable.
 - GitHub Actions for repeatable builds and automated checks.
@@ -35,8 +35,10 @@ Renderplus will include editable starter presets across animation, models, mater
 
 ## Current status
 
-The repository has been bootstrapped. The active implementation checkpoint is in [docs/SESSION_CHECKPOINT.md](docs/SESSION_CHECKPOINT.md).
+The active Android editor includes a landscape 3D viewport, editable primitive objects, transforms, PSX palette materials, animation clips and keyframes, a timeline, camera keyframes, Mirror X and Array X modifiers, and local scene persistence.
 
-## Planned first milestone
+The AI Create workflow uses OpenRouter or another OpenAI-compatible HTTPS endpoint. It receives a catalog of implemented Renderplus operations and a limited scene-object inventory, returns a validated action plan, and executes approved operations through native scene functions. It does not generate or execute scripts. Current AI actions include primitive creation, editable environment kits, object management and transforms, palette materials, visibility, existing modifiers, preset animation, custom whole-object transform keyframes, and short-film blockout construction.
 
-An Android editor shell with a responsive 3D viewport, basic scene objects, selection and transforms, project saving, and GLB export. These capabilities will be delivered incrementally; a feature is not considered complete until implemented and verified.
+The current six starter environments are Room, Corridor, Forest Clearing, Abandoned Lab, Crypt, and Night Street. They are editable primitive blockouts rather than finished assets. The film builder still uses Icosphere hero placeholders; character modeling, armatures, skeletal/facial animation, UV editing, lighting objects, physics, compositing, audio/video sequencing, final video export, GLB/glTF export, and Godot export are not implemented yet.
+
+The active implementation checkpoint, test status, known gaps, and next steps are recorded in [docs/SESSION_CHECKPOINT.md](docs/SESSION_CHECKPOINT.md). A feature is not considered complete until implemented and verified.

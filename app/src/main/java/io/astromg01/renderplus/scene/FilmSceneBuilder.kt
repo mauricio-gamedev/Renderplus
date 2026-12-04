@@ -31,6 +31,9 @@ object FilmSceneBuilder {
                 SceneResourcePreset.PSX_ROOM -> floatArrayOf(0.6f, 0.1f, 0.0f)
                 SceneResourcePreset.PSX_CORRIDOR -> floatArrayOf(0f, -0.1f, -2.0f)
                 SceneResourcePreset.PSX_FOREST -> floatArrayOf(0f, 0f, 0f)
+                SceneResourcePreset.PSX_LAB -> floatArrayOf(0f, 0f, 2.2f)
+                SceneResourcePreset.PSX_CRYPT -> floatArrayOf(0f, 0f, 2.4f)
+                SceneResourcePreset.PSX_STREET -> floatArrayOf(-1.8f, 0f, -2.2f)
             }
             working = working.updateObject(actor.id) {
                 it.copy(

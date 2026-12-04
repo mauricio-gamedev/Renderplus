@@ -1,31 +1,49 @@
-# Renderplus Film Director
+# Renderplus AI Creator and Native Film Director
 
 ## Purpose
-Turn a natural-language short-film brief into an editable Renderplus storyboard and native 3D scene. The AI is a director/planner only; it is not permitted to generate executable source code, scripts, shaders, or project files.
+The AI is an operator of the editor, not a script generator. It receives a creation request, inspects the registered native tool catalog and a limited summary of the current scene, prepares structured actions, and lets Renderplus validate and execute those actions through its own scene systems.
 
-## Data flow
-1. The user enters a short-film brief in the Director panel.
-2. Renderplus sends only that text to the configured OpenAI-compatible Chat Completions endpoint.
-3. The response must be JSON describing 3–8 shots. Every action is restricted to enums already implemented in Renderplus.
-4. Kotlin validates and clamps the plan, rejecting incomplete shot lists.
-5. The native FilmSceneBuilder creates editable primitive blockouts, hero placeholders, materials, object animation keyframes, and camera keyframes.
-6. The storyboard and animation data are saved in the Renderplus scene document (schema v7). Shots can be selected to change viewport visibility and seek the timeline.
+The model response is data only. Renderplus never executes model-generated source code, scripts, shaders, shell commands, or arbitrary API calls.
 
-## Allowed shot data
-- Environment: PSX room, corridor, or forest kit.
-- Palette: Default, stone, sand, moss, water, crimson, violet, or gold.
-- Animation: PSX Idle, 360 Turn, Hover, Reveal, Slide In, or Bounce.
-- Camera: static, push-in, pull-out, orbit, pan, tilt, or track.
-- Duration: 3–12 seconds at 24 fps.
+## Creation flow
+1. The user opens AI Create from the editor top bar or tool shelf and enters a natural-language request.
+2. Renderplus sends the prompt and a bounded inventory of the current scene to the configured OpenAI-compatible endpoint. The inventory contains selected object metadata such as IDs, names, primitive types, visibility, transforms, material colors, modifiers, and animation-clip metadata. It does not upload mesh data or project files.
+3. The AI receives a catalog generated from the current native enums and registered tool descriptions.
+4. The model returns a strict JSON plan with at most 24 operations. Unknown operations and unsupported enum values are not executed.
+5. NativeToolExecutor resolves existing object IDs/names and aliases, applies safe transform bounds, then calls Renderplus's existing scene, modifier, material, animation, and film-builder functions.
+6. The executor returns a report with applied operations and any rejected actions. The resulting scene remains editable and can be saved using the regular project workflow.
+
+## Registered native actions
+- `create_primitive`: add an editable Cube, Sphere, Cylinder, Plane, Cone, Torus, or Icosphere.
+- `add_resource_kit`: add an editable PSX Room, Corridor, Forest, Abandoned Lab, Crypt, or Night Street kit.
+- `duplicate_object`, `rename_object`, `delete_object`: manage existing scene objects.
+- `transform_object`: change position, rotation, and scale.
+- `set_material`: use one of the implemented PSX palette colors.
+- `set_visibility`: show or hide an object.
+- `set_modifier`: toggle the existing Mirror X or Array X modifier.
+- `apply_animation`: apply an existing editable whole-object motion preset.
+- `set_transform_keyframe`: write an editable object transform keyframe with LINEAR, EASE_IN_OUT, or CONSTANT interpolation. Multiple calls can define custom whole-object motion on a timeline clip.
+- `build_film`: create a 3–8 shot editable storyboard using native scene kits, Icosphere hero placeholders, existing object-animation presets, and camera keyframes. This action must be the only action in its plan.
+
+## Film constraints
+- Environment kits: Room, Corridor, Forest Clearing, Abandoned Lab, Crypt, and Night Street.
+- Palette values: Default, Stone, Sand, Moss, Water, Crimson, Violet, and Gold.
+- Object animation presets: PSX Idle, 360 Turn, Hover, Reveal, Slide In, and Bounce.
+- Camera moves: Static, Push In, Pull Out, Orbit, Pan, Tilt, and Track.
+- Film shot durations are limited to 3–12 seconds at 24 fps.
+- Every environment-kit component and placeholder is a regular scene object, not a baked picture.
 
 ## Connection and privacy
-- OpenRouter is the default HTTPS endpoint; another OpenAI-compatible HTTPS endpoint and model ID can be entered.
-- The API key is encrypted by Android Keystore using AES-GCM. It is never committed to the repository.
-- Existing scene files and objects are not part of the AI request. Only the written prompt is transmitted.
-- Provider usage is charged according to the user's provider account. Renderplus does not bundle credits or an API key.
+- OpenRouter is the default HTTPS endpoint. Another OpenAI-compatible HTTPS endpoint and model ID can be entered.
+- The API key is encrypted using Android Keystore AES-GCM and stored in app-private preferences. It is never committed to the repository.
+- The prompt and limited scene-object metadata are sent to the configured provider so the model can plan changes against the current scene. Meshes, local project files, and API keys are not included in the request body.
+- Provider usage may incur charges under the user's provider account. Renderplus does not bundle API credits.
 
-## Current limits
-- The director creates editable scene blockouts and animation/camera tracks, not final artwork.
-- The current camera is a keyframed preview camera, not a full cinematic rig with lens, aperture, depth of field, or motion blur.
-- Final video, audio, subtitles, transitions, and compositing exports are not implemented yet.
-- The model cannot call arbitrary code or arbitrary APIs. Unsupported actions are rejected or mapped to safe built-in defaults.
+## Honest current limits
+- The AI can only operate actions explicitly registered in NativeToolCatalog and implemented in NativeToolExecutor.
+- New resource kits are primitive-based blockouts. They are editable components, not detailed finished assets.
+- The current film builder creates Icosphere hero placeholders, not complete human/creature meshes, armatures, skeletal rigs, facial animation, or walk/run cycles.
+- Custom animation keyframes currently animate whole-object transforms. Bone animation, mesh deformation, and shape keys are not available yet.
+- The editor still lacks full mesh edit/sculpt/topology tools, bevel/subdivision/boolean modifiers, curves, UV editing, texture painting, material nodes, real light objects, physics, F-curve graph editor, compositing, audio tracks, video sequencing, final MP4 export, and GLB/glTF or Godot export.
+- Camera keyframes control the current preview camera; this is not yet a full cinematic camera/lens system with depth of field or motion blur.
+- Requests requiring missing capabilities must be reported as limited; the AI must not claim that those resources or results were created.

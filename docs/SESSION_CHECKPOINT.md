@@ -40,7 +40,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Added tests for Icosphere scene insertion, rename behavior, and material defaults.
 
 ## Honest scope boundaries
-- The first animation implementation animates whole-object transforms. It is not bone/armature rigging, facial animation, mesh deformation, or camera keyframing.
+- The first animation implementation animates whole-object transforms. It is not bone/armature rigging, facial animation, or mesh deformation; camera keyframing was added in 0.7.0.
 - Quick Build creates primitive-based blockouts, not finished detailed or textured art.
 - PSX affine texture warping, fog, vertex wobble, low-resolution framebuffer, material/palette authoring, audio sync, shot cuts, compositing, final video rendering, GLB/glTF export, and Godot export remain future work.
 - A successful CI build still requires install and interaction testing on a physical Android device.

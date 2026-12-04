@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +61,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.astromg01.renderplus.ai.AiConnectionSettings
 import io.astromg01.renderplus.ai.AiConnectionStore
 import io.astromg01.renderplus.ai.AiFilmDirector
+import io.astromg01.renderplus.ai.AiNativeCreator
+import io.astromg01.renderplus.ai.NativeCreationPlan
+import io.astromg01.renderplus.ai.NativeToolExecutor
 import io.astromg01.renderplus.rendering.RenderplusGLSurfaceView
 import io.astromg01.renderplus.scene.AnimationClip
 import io.astromg01.renderplus.scene.AnimationPreset
@@ -105,7 +110,7 @@ fun RenderplusStudioScreen() {
     var showAiConnection by remember { mutableStateOf(false) }
     var showFilmShots by remember { mutableStateOf(false) }
     var directorPrompt by remember { mutableStateOf("") }
-    var directorPlan by remember { mutableStateOf<FilmProject?>(null) }
+    var directorPlan by remember { mutableStateOf<NativeCreationPlan?>(null) }
     var directorBusy by remember { mutableStateOf(false) }
     var directorStatus by remember { mutableStateOf("") }
     val aiConnectionStore = remember(context) { AiConnectionStore(context) }
@@ -256,6 +261,11 @@ fun RenderplusStudioScreen() {
                 status = status,
                 selectedObject = selectedObject,
                 uiScale = uiScale,
+                onOpenDirector = {
+                    directorPlan = null
+                    directorStatus = ""
+                    showFilmDirector = true
+                },
                 onScaleDown = { userScale = (userScale - 0.05f).coerceAtLeast(0.88f) },
                 onScaleUp = { userScale = (userScale + 0.05f).coerceAtMost(1.18f) },
                 onFocus = {
@@ -556,16 +566,16 @@ fun RenderplusStudioScreen() {
                     } else {
                         scope.launch {
                             directorBusy = true
-                            directorStatus = "Planning the short film with native Renderplus tools…"
+                            directorStatus = "Preparing native Renderplus actions…"
                             try {
                                 val settings = withContext(Dispatchers.IO) { aiConnectionStore.load() }
                                 val generated = withContext(Dispatchers.IO) {
-                                    AiFilmDirector.createFilmPlan(directorPrompt, settings)
+                                    AiNativeCreator.createPlan(directorPrompt, settings, scene)
                                 }
                                 directorPlan = generated
-                                directorStatus = "Plan ready: ${generated.shots.size} shots. Review it before building."
+                                directorStatus = "Plan ready: ${generated.operations.size} native operations. Review before execution."
                             } catch (error: Exception) {
-                                directorStatus = error.message ?: "Unable to generate the film plan."
+                                directorStatus = error.message ?: "Unable to prepare the native creation plan."
                             } finally {
                                 directorBusy = false
                             }
@@ -575,17 +585,20 @@ fun RenderplusStudioScreen() {
                 onBuild = {
                     val plan = directorPlan
                     if (plan != null) {
-                        runCatching { FilmSceneBuilder.build(scene, plan) }
-                            .onSuccess { build ->
-                                commitScene(build.document)
-                                selectedObjectId = build.firstSelectedObjectId
-                                clipId = build.animationClipId
+                        runCatching { NativeToolExecutor.execute(scene, plan, clipId) }
+                            .onSuccess { execution ->
+                                commitScene(execution.document)
+                                selectedObjectId = execution.selectedObjectId
+                                clipId = execution.animationClipId ?: clipId
                                 playhead = 0
                                 isPlaying = false
-                                status = "Film built: ${plan.title}"
-                                showFilmDirector = false
+                                status = "AI creation: " + plan.title
+                                directorStatus = execution.report
+                                if (execution.appliedActions > 0 && !execution.report.contains("Rejected")) {
+                                    showFilmDirector = false
+                                }
                             }
-                            .onFailure { directorStatus = it.message ?: "Unable to build film scenes." }
+                            .onFailure { directorStatus = it.message ?: "Unable to execute native tools." }
                     }
                 },
                 onDismiss = { showFilmDirector = false }
@@ -634,7 +647,7 @@ fun RenderplusStudioScreen() {
                             connectionStatus = "Connection settings saved on this device."
                             showAiConnection = false
                             showFilmDirector = true
-                            directorStatus = if (hasSavedAiKey) "AI provider connected. Describe your short film." else "Add an API key to connect."
+                            directorStatus = if (hasSavedAiKey) "AI provider connected. Describe what you want to create." else "Add an API key to connect."
                         } catch (error: Exception) {
                             connectionStatus = error.message ?: "Unable to save connection settings."
                         } finally {
@@ -711,6 +724,7 @@ private fun StudioTopBar(
     status: String,
     selectedObject: SceneObject?,
     uiScale: Float,
+    onOpenDirector: () -> Unit,
     onScaleDown: () -> Unit,
     onScaleUp: () -> Unit,
     onFocus: () -> Unit,
@@ -750,6 +764,7 @@ private fun StudioTopBar(
             }
             TinyAction("A−", onScaleDown, uiScale)
             TinyAction("A+", onScaleUp, uiScale)
+            TinyAction("AI CREATE", onOpenDirector, uiScale, filled = true)
             TinyAction("FOCUS", onFocus, uiScale, enabled = selectedObject != null)
             TinyAction("VIEW", onResetView, uiScale)
             TinyAction("LOAD", onReload, uiScale)
@@ -840,7 +855,7 @@ private fun StudioToolShelf(
             ShelfTool("⌂", "VIEW", uiScale, onClick = onResetView)
             ShelfTool("↶", "UNDO", uiScale, onClick = onUndo, enabled = undoEnabled)
             ShelfTool("↷", "REDO", uiScale, onClick = onRedo, enabled = redoEnabled)
-            ShelfTool("▶", "DIRECTOR", uiScale, onClick = onOpenDirector, accent = true)
+            ShelfTool("✦", "AI CREATE", uiScale, onClick = onOpenDirector, accent = true)
             if (hasFilmProject) ShelfTool("▤", "SHOTS", uiScale, onClick = onOpenShots)
         }
     }
@@ -1177,7 +1192,7 @@ private fun ViewportLabel(text: String, modifier: Modifier = Modifier, subdued: 
 private fun FilmDirectorDialog(
     prompt: String,
     onPromptChange: (String) -> Unit,
-    plan: FilmProject?,
+    plan: NativeCreationPlan?,
     busy: Boolean,
     status: String,
     connected: Boolean,
@@ -1186,110 +1201,122 @@ private fun FilmDirectorDialog(
     onBuild: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.fillMaxWidth(0.94f),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("FILM DIRECTOR", color = StudioText, fontWeight = FontWeight.Bold)
-                Text(
-                    if (connected) "AI connection ready" else "AI connection required",
-                    color = if (connected) Color(0xFF8EDBD2) else StudioMuted,
-                    fontSize = 10.sp
-                )
-            }
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.94f),
+            color = StudioPanel,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, StudioBorder)
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().height(310.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("RENDERPLUS AI CREATOR", color = StudioText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(
+                            if (connected) "OpenRouter connected • native tools ready" else "Connect an AI provider to create",
+                            color = if (connected) Color(0xFF8EDBD2) else StudioMuted,
+                            fontSize = 9.sp
+                        )
+                    }
+                    TextButton(onClick = onDismiss, enabled = !busy) {
+                        Text("CLOSE", color = StudioMuted)
+                    }
+                }
                 Text(
-                    "Describe the story, mood, setting, characters and ending. The director returns a storyboard and calls only native Renderplus tools.",
+                    "Describe exactly what you want. The AI checks the tools available in this editor, prepares actions, and executes them on the real scene.",
                     color = StudioMuted,
-                    fontSize = 11.sp
+                    fontSize = 10.sp
                 )
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = onPromptChange,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("What short film should Renderplus build?") },
-                    placeholder = { Text("A lonely explorer enters an abandoned PSX-era research facility…") },
+                    label = { Text("What should Renderplus create?") },
+                    placeholder = { Text("Example: build a PSX horror scene inside an abandoned research lab, with a floating crimson artifact…") },
                     minLines = 3,
                     maxLines = 5,
                     enabled = !busy
                 )
                 Text(
-                    "No source code is generated. Only the written prompt is sent to your chosen AI provider; your current scene and project files are not uploaded.",
+                    "The request and a limited scene inventory (IDs, names, primitives, transforms, visibility, material/modifier state and animation-clip metadata) are sent to the AI provider. Project files and meshes are not uploaded. No generated code is executed.",
                     color = StudioMuted,
-                    fontSize = 9.sp
+                    fontSize = 8.sp
                 )
                 if (status.isNotBlank()) {
-                    Text(status, color = if (status.contains("failed", true) || status.contains("unable", true) || status.contains("rejected", true)) Color(0xFFE09A9A) else StudioAccent, fontSize = 10.sp)
+                    Text(
+                        status,
+                        color = if (status.contains("Rejected", true) || status.contains("failed", true) || status.contains("unable", true)) Color(0xFFE09A9A) else StudioAccent,
+                        fontSize = 9.sp
+                    )
                 }
                 if (plan != null) {
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         color = Color(0xFF1A2231),
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, StudioBorder)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(9.dp),
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(plan.title, color = StudioText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text(plan.logline, color = StudioMuted, fontSize = 10.sp)
+                            Text(plan.title, color = StudioText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(plan.message, color = StudioMuted, fontSize = 9.sp)
                             Text(
-                                "${plan.shots.size} SHOTS  •  ${plan.framesPerSecond} FPS  •  ${plan.width}×${plan.height}",
+                                plan.operations.size.toString() + " NATIVE OPERATIONS",
                                 color = Color(0xFF8EDBD2),
-                                fontSize = 9.sp,
+                                fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            plan.shots.forEachIndexed { index, shot ->
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        "${(index + 1).toString().padStart(2, '0')}  ${shot.title}",
-                                        color = StudioText,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(shot.description, color = StudioMuted, fontSize = 9.sp)
-                                    Text(
-                                        "${shot.durationFrames / plan.framesPerSecond}s  •  ${shot.environment.title}  •  ${shot.animation.title}  •  ${shot.cameraMove.title}",
-                                        color = StudioAccent,
-                                        fontSize = 8.sp
-                                    )
-                                }
-                                if (index != plan.shots.lastIndex) {
-                                    Spacer(modifier = Modifier.fillMaxWidth().height(1.dp).background(StudioBorder))
-                                }
+                            plan.operations.forEachIndexed { index, operation ->
+                                Text(
+                                    (index + 1).toString().padStart(2, '0') + "  " + operation.displaySummary(),
+                                    color = StudioText,
+                                    fontSize = 9.sp
+                                )
                             }
                         }
                     }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onOpenConnection, enabled = !busy) {
+                        Text("AI SETTINGS", color = StudioAccent, fontSize = 9.sp)
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = onGenerate,
+                        enabled = !busy && prompt.isNotBlank() && connected,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(if (busy) "PLANNING…" else "GENERATE PLAN", fontSize = 9.sp)
+                    }
+                    Button(
+                        onClick = onBuild,
+                        enabled = !busy && plan != null,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudioAccent,
+                            contentColor = Color(0xFF10142A)
+                        )
+                    ) {
+                        Text("EXECUTE", fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onOpenConnection, enabled = !busy) {
-                    Text("AI SETTINGS", color = StudioAccent, fontSize = 10.sp)
-                }
-                TextButton(onClick = onGenerate, enabled = !busy && prompt.isNotBlank() && connected) {
-                    Text(if (busy) "PLANNING…" else "GENERATE PLAN", color = StudioAccent, fontSize = 10.sp)
-                }
-                TextButton(onClick = onBuild, enabled = !busy && plan != null) {
-                    Text("BUILD FILM", color = if (plan != null) Color(0xFF8EDBD2) else StudioMuted, fontSize = 10.sp)
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
-                Text("CLOSE", color = StudioMuted, fontSize = 10.sp)
-            }
-        },
-        containerColor = StudioPanel
-    )
+        }
+    }
 }
 
 @Composable
