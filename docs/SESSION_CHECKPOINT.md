@@ -49,8 +49,8 @@ An Android-first creative studio for 3D modeling, animation, scene composition, 
 ## Build configuration and validation
 - Stable API 36 toolchain: AGP 8.13.2, Kotlin/Compose compiler plugin 2.5.0, Gradle 8.14.3, Compose BOM 2026.06.01, Activity Compose 1.12.4, Lifecycle Runtime Compose 2.10.0, JDK 17.
 - The prior code state (commit `49919c1`) passed unit tests and debug APK assembly in GitHub Actions.
-- The landscape editor code is in commit `55cf8f5b12a85e5e929a3dad4194e0b2e7cd32de`.
-- CI for that landscape implementation is pending. Do not claim the 0.3.0 APK is verified until the run succeeds and the `renderplus-debug-apk` artifact is confirmed.
+- The landscape editor code is in commit `55cf8f5b12a85e5e929a3dad4194e0b2e7cd32de`; the two-finger centroid return fix is in commit `554fa908de8bfcb7ee00f97a8d947dc57449cbe6`.
+- CI for the corrected landscape implementation (commit `554fa908de8bfcb7ee00f97a8d947dc57449cbe6`) is pending. Do not claim the 0.3.0 APK is verified until the run succeeds and the `renderplus-debug-apk` artifact is confirmed.
 - A successful CI build does not replace installation and interaction testing on a physical Android device.
 
 ## Known limitations
