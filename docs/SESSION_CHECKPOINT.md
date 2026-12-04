@@ -187,7 +187,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Added mesh-edit controls to the scene dock: MAKE EDITABLE, ALL FACES, NEXT FACE, EXTRUDE, INSET and TRIANGULATE.
 - Added AI native actions `make_editable_mesh`, `select_mesh_faces`, `extrude_mesh`, `inset_mesh`, and `subdivide_mesh` (currently fan triangulation). The AI scene inventory includes bounded face-index metadata.
 - Scene JSON schema advances to version 9 and persists editable vertex coordinates, face indices, and selected faces. Earlier scene versions load without an editable mesh until conversion.
-- Added tests for provider null responses and optional fields, null operation/shot entries, parsed-content fallback, custom topology, face selection, extrusion, inset, triangulation, and AI executor progress.
+- Added tests: 6 provider parser cases, 10 editable-mesh cases, and 19 native-agent cases covering null/optional fields, topology conversion, explicit face-index parsing/selection, adjacent-region extrusion, single-face inset, triangulation and executor progress. The executor integration sequence explicitly selects one face before inset to match the single-face inset constraint.
 - Bumped app to 0.12.0 / versionCode 12. The debug package uses unique suffix `.preview12` and label `Renderplus Preview 0.12` so it can install next to Preview 0.11 without deleting existing projects or credentials.
 
 ## 0.12.0 honest scope boundaries

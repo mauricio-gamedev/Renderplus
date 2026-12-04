@@ -586,7 +586,7 @@ class NativeToolAgentTest {
         )
 
         val floor = result.document.objects.single { it.name == "Lab Floor" }
-        assertEquals(4, result.appliedActions)
+        assertEquals(5, result.appliedActions)
         assertEquals(SceneTexturePreset.CONCRETE, floor.texturePreset)
         assertEquals(SceneShaderPreset.PSX_DITHER, floor.shaderPreset)
         assertEquals(1, result.document.lights.size)
@@ -640,6 +640,7 @@ class NativeToolAgentTest {
                 operations = listOf(
                     NativeToolAction(tool = "make_editable_mesh", target = objectId),
                     NativeToolAction(tool = "extrude_mesh", target = objectId, meshAmount = 0.3f),
+                    NativeToolAction(tool = "select_mesh_faces", target = objectId, faceIndices = listOf(0)),
                     NativeToolAction(tool = "inset_mesh", target = objectId, meshAmount = 0.12f),
                     NativeToolAction(tool = "subdivide_mesh", target = objectId)
                 )
@@ -654,8 +655,8 @@ class NativeToolAgentTest {
         assertTrue(edited != null)
         assertTrue(edited!!.vertices.size > 8)
         assertTrue(edited.faces.size > 6)
-        assertEquals(4, progress.size)
-        assertTrue(progress.last().startsWith("4/4:"))
+        assertEquals(5, progress.size)
+        assertTrue(progress.last().startsWith("5/5:"))
         edited.validate()
     }
 
