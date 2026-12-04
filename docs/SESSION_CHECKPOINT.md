@@ -1,6 +1,6 @@
 # Renderplus session checkpoint
 
-Updated: 2026-12-03
+Updated: 2026-12-04
 
 ## Product target
 An Android-first creative studio for 3D modeling, animation, scene composition, and complete game creation. The main differentiator is a beginner-friendly workflow that still allows advanced editing.
@@ -58,7 +58,7 @@ An Android-first creative studio for 3D modeling, animation, scene composition, 
 - The prior code state (commit `49919c1`) passed unit tests and debug APK assembly in GitHub Actions.
 - The landscape editor code is in commit `55cf8f5b12a85e5e929a3dad4194e0b2e7cd32de`; the two-finger centroid return fix is in commit `554fa908de8bfcb7ee00f97a8d947dc57449cbe6`.
 - CI for the 0.3.0 landscape implementation (commit `554fa908de8bfcb7ee00f97a8d947dc57449cbe6`) passed.
-- Version 0.4.0 implementation is commit `861acc75673c0ea488a725626670f74cba20e316`; its GitHub Actions run is in progress. Do not claim the 0.4.0 APK is verified until unit tests pass, APK assembly succeeds, and the `renderplus-debug-apk` artifact is confirmed.
+- Version 0.4.0 implementation is commit `861acc75673c0ea488a725626670f74cba20e316`. Its first CI run failed at Kotlin compilation because `WindowInsets.safeDrawing` was used without importing the extension; unit tests and APK assembly did not start. The missing import was added in commit `f198bda74613a44cebfb8a1d61d394140c18e08e`. A new CI run is queued; do not claim the APK is verified until unit tests pass, APK assembly succeeds, and the `renderplus-debug-apk` artifact is confirmed.
 - A successful CI build does not replace installation and interaction testing on a physical Android device.
 
 ## Known limitations
@@ -71,7 +71,7 @@ An Android-first creative studio for 3D modeling, animation, scene composition, 
 - No new 0.4.0 physical-device screenshot review has been completed. Responsive sizing and insets are validated by source/CI, but need device verification.
 
 ## Exact next steps
-1. Inspect the 0.4.0 GitHub Actions result, fix any code/test/build errors, and verify the APK artifact.
+1. Inspect CI for commit `f198bda74613a44cebfb8a1d61d394140c18e` after the safeDrawing import fix; fix any remaining compile/test/build errors and verify the APK artifact.
 2. Install 0.4.0 and review safe insets, label clipping, dock sizing, selection accuracy, and gesture behavior on a physical landscape Android device.
 3. Add direct transform gizmos and undo/redo.
 4. Integrate Filament behind the rendering boundary.
