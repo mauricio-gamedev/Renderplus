@@ -39,15 +39,14 @@ An Android-first creative studio for 3D modeling, animation, scene composition, 
 - Delete selected object.
 - Versioned local JSON save/load, preserving primitive types and transforms while reading older files with cube defaults.
 - Unit tests for scene creation, adding primitives, transforms, and deletion.
-- Android CI configured for API 37 / AGP 9.1.1 / Gradle 9.3.1, Kotlin 2.5.0, and JDK 17.
+- Preset library requirements and detailed specification are documented; runtime presets are not implemented yet.
 
-## Current validation
-- Earlier CI attempts exposed three issues in sequence:
-  1. Gradle 8.13 was too old for Kotlin Gradle Plugin 2.5.0.
-  2. Kotlin 2.5.0 requires the typed `compilerOptions` DSL instead of legacy `kotlinOptions.jvmTarget`.
-  3. The selected current Compose BOM resolves AndroidX artifacts requiring AGP 9.1+ and compileSdk 37+.
-- Build configuration was upgraded to AGP 9.1.1, Gradle 9.3.1, API 37, and AGP built-in Kotlin. The new code/build must be validated by CI before claiming success.
-- No debug APK is considered verified until a successful CI run uploads `renderplus-debug-apk`.
+## Build configuration and validation history
+- Kotlin Gradle Plugin 2.5.0 requires the typed `compilerOptions` DSL and Gradle 8.14 or newer.
+- The initial use of Compose BOM 2026.11.01 pulled Compose/AndroidX artifacts requiring API 37 and AGP 9.1+; the hosted SDK Manager could not locate API 37 even on preview channel.
+- Build has therefore been pinned back to a stable API 36 compatible stack: AGP 8.13.2, Kotlin/Compose compiler plugin 2.5.0, Gradle 8.14.3, Compose BOM 2026.06.01, Activity Compose 1.12.4, Lifecycle Runtime Compose 2.10.0, JDK 17.
+- CI is configured to install stable Android API 36 and build-tools 36.0.0, run unit tests, assemble a debug APK, and upload `renderplus-debug-apk`.
+- Earlier CI attempts failed in toolchain/SDK setup. Do not claim the build is fixed until the latest run reports success and the APK artifact exists.
 
 ## Known limitations
 - The viewport is an early OpenGL ES implementation, not yet Filament.
@@ -58,9 +57,10 @@ An Android-first creative studio for 3D modeling, animation, scene composition, 
 - Preset library is specified but its runtime catalog is not implemented.
 
 ## Exact next steps
-1. Inspect the newest CI run for compile, unit-test, and APK packaging results; fix all failures.
-2. Verify the APK artifact exists and provide its exact Actions link for installation testing.
-3. Replace/extend the prototype renderer with Filament behind the existing rendering boundary.
-4. Add first working model/material presets that apply editable project objects.
-5. Implement the rig/skeleton and timeline pipeline before exposing animation presets.
-6. Add direct viewport selection, transform gizmos, and undo/redo.
+1. Verify the newest CI run for dependency resolution, Kotlin compilation, unit tests, and APK packaging.
+2. Fix all source/build errors and repeat CI until successful.
+3. Verify the `renderplus-debug-apk` artifact exists and provide the exact Actions link for installation testing.
+4. Replace/extend the prototype renderer with Filament behind the rendering boundary.
+5. Add working model/material presets that apply editable project objects.
+6. Implement rig/skeleton and timeline before exposing animation presets.
+7. Add direct viewport selection, transform gizmos, and undo/redo.
