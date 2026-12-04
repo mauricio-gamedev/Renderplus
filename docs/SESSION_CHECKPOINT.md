@@ -45,6 +45,10 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - PSX affine texture warping, fog, vertex wobble, low-resolution framebuffer, material/palette authoring, audio sync, shot cuts, compositing, final video rendering, GLB/glTF export, and Godot export remain future work.
 - A successful CI build still requires install and interaction testing on a physical Android device.
 
+## 0.6.0 validation note
+- First run 47258042176 stopped at Kotlin compilation before tests or APK assembly. It exposed two missing Icosphere cases in the legacy editor screen, a missing Icosphere mesh dispatch, and a missing material tint uniform handle in the preview renderer.
+- These compile issues have been corrected in the follow-up commit; full CI validation remains pending.
+
 ## Exact next steps
 1. 0.5.0 compilation issue was corrected by importing addResourcePreset. Workflow run 47256199421 passed unit tests and debug APK assembly for commit 339caaa.
 2. Validate the 0.6.0 layout on a physical landscape phone, especially the bottom status strip, short-height scaling, and touch target sizes.

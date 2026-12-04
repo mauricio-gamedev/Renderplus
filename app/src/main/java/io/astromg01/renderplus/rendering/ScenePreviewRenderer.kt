@@ -13,6 +13,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 class ScenePreviewRenderer : GLSurfaceView.Renderer {
@@ -49,6 +50,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
     private var colorHandle = 0
     private var matrixHandle = 0
     private var selectedHandle = 0
+    private var materialTintHandle = 0
 
     private val projectionMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -176,6 +178,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 PrimitiveType.PLANE -> createPlaneMesh()
                 PrimitiveType.CONE -> createConeMesh()
                 PrimitiveType.TORUS -> createTorusMesh()
+                PrimitiveType.ICOSPHERE -> createIcosphereMesh()
             }
             meshBuffers[primitive] = createBuffer(data)
             meshVertexCounts[primitive] = data.size / FLOATS_PER_VERTEX
@@ -208,6 +211,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         colorHandle = GLES20.glGetAttribLocation(program, "aColor")
         matrixHandle = GLES20.glGetUniformLocation(program, "uMvpMatrix")
         selectedHandle = GLES20.glGetUniformLocation(program, "uSelected")
+        materialTintHandle = GLES20.glGetUniformLocation(program, "uMaterialTint")
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -293,6 +297,8 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 selectedHandle,
                 if (item.id == selectedObjectId) 1f else 0f
             )
+            val tint = parseMaterialTint(item.materialColor)
+            GLES20.glUniform3f(materialTintHandle, tint[0], tint[1], tint[2])
             GLES20.glDrawArrays(
                 GLES20.GL_TRIANGLES,
                 0,
@@ -302,6 +308,60 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(colorHandle)
+    }
+
+    private fun createIcosphereMesh(): FloatArray {
+        val goldenRatio = ((1.0 + sqrt(5.0)) / 2.0).toFloat()
+        val raw = listOf(
+            point(-1f, goldenRatio, 0f), point(1f, goldenRatio, 0f),
+            point(-1f, -goldenRatio, 0f), point(1f, -goldenRatio, 0f),
+            point(0f, -1f, goldenRatio), point(0f, 1f, goldenRatio),
+            point(0f, -1f, -goldenRatio), point(0f, 1f, -goldenRatio),
+            point(goldenRatio, 0f, -1f), point(goldenRatio, 0f, 1f),
+            point(-goldenRatio, 0f, -1f), point(-goldenRatio, 0f, 1f)
+        )
+        fun normalize(value: FloatArray): FloatArray {
+            val length = sqrt(
+                value[0] * value[0] + value[1] * value[1] + value[2] * value[2]
+            ).coerceAtLeast(0.0001f)
+            return point(value[0] / length, value[1] / length, value[2] / length)
+        }
+        val vertices = raw.map(::normalize)
+        val faces = arrayOf(
+            intArrayOf(0,11,5), intArrayOf(0,5,1), intArrayOf(0,1,7), intArrayOf(0,7,10), intArrayOf(0,10,11),
+            intArrayOf(1,5,9), intArrayOf(5,11,4), intArrayOf(11,10,2), intArrayOf(10,7,6), intArrayOf(7,1,8),
+            intArrayOf(3,9,4), intArrayOf(3,4,2), intArrayOf(3,2,6), intArrayOf(3,6,8), intArrayOf(3,8,9),
+            intArrayOf(4,9,5), intArrayOf(2,4,11), intArrayOf(6,2,10), intArrayOf(8,6,7), intArrayOf(9,8,1)
+        )
+        val builder = MeshBuilder(floatArrayOf(0.72f, 0.76f, 0.88f))
+        fun midpoint(a: FloatArray, b: FloatArray) = normalize(point(
+            (a[0] + b[0]) * 0.5f,
+            (a[1] + b[1]) * 0.5f,
+            (a[2] + b[2]) * 0.5f
+        ))
+        faces.forEach { face ->
+            val a = vertices[face[0]]
+            val b = vertices[face[1]]
+            val c = vertices[face[2]]
+            val ab = midpoint(a, b)
+            val bc = midpoint(b, c)
+            val ca = midpoint(c, a)
+            builder.triangle(a, ab, ca)
+            builder.triangle(b, bc, ab)
+            builder.triangle(c, ca, bc)
+            builder.triangle(ab, bc, ca)
+        }
+        return builder.build()
+    }
+
+    private fun parseMaterialTint(hex: String): FloatArray {
+        val packed = hex.removePrefix("#").toLongOrNull(16) ?: 0xFFFFFFL
+        val value = (packed and 0xFFFFFFL).toInt()
+        return floatArrayOf(
+            ((value shr 16) and 0xFF) / 255f,
+            ((value shr 8) and 0xFF) / 255f,
+            (value and 0xFF) / 255f
+        )
     }
 
     private fun compileShader(type: Int, source: String): Int {
@@ -538,10 +598,12 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         private const val FRAGMENT_SHADER = """
             precision mediump float;
             uniform float uSelected;
+            uniform vec3 uMaterialTint;
             varying vec3 vColor;
             void main() {
+                vec3 tintedColor = vColor * uMaterialTint;
                 vec3 highlight = vec3(1.0, 0.78, 0.38);
-                vec3 color = mix(vColor, highlight, uSelected * 0.30);
+                vec3 color = mix(tintedColor, highlight, uSelected * 0.30);
                 gl_FragColor = vec4(color, 1.0);
             }
         """
