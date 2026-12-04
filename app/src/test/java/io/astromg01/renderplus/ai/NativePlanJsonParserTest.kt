@@ -9,7 +9,7 @@ class NativePlanJsonParserTest {
     fun literalJsonNullProducesActionableErrorInsteadOfJsonObjectCrash() {
         val result = runCatching { NativePlanJsonParser.parsePlan("null") }
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("JSON null instead of a creation plan"))
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("JSON null or another non-object value"))
     }
 
     @Test

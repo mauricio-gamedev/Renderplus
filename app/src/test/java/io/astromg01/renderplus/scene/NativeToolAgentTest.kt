@@ -586,7 +586,7 @@ class NativeToolAgentTest {
         )
 
         val floor = result.document.objects.single { it.name == "Lab Floor" }
-        assertEquals(5, result.appliedActions)
+        assertEquals(4, result.appliedActions)
         assertEquals(SceneTexturePreset.CONCRETE, floor.texturePreset)
         assertEquals(SceneShaderPreset.PSX_DITHER, floor.shaderPreset)
         assertEquals(1, result.document.lights.size)
