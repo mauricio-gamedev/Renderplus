@@ -5,10 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -88,53 +91,41 @@ fun EditorScreen() {
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(EditorBackground)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        TopEditorBar(
-            sceneName = scene.name,
-            status = status,
-            onSave = {
-                scope.launch {
-                    status = "Saving…"
-                    val snapshot = scene
-                    val result = withContext(Dispatchers.IO) { repository.save(snapshot) }
-                    status = result.fold(
-                        onSuccess = { "Saved on this device" },
-                        onFailure = { "Save failed: ${it.message ?: "unknown error"}" }
-                    )
-                }
-            },
-            onReload = {
-                scope.launch {
-                    status = "Loading…"
-                    val loaded = withContext(Dispatchers.IO) { repository.load() }
-                    scene = loaded
-                    selectedObjectId = loaded.objects.firstOrNull()?.id
-                    status = "Project reloaded"
-                }
-            },
-            onResetView = {
-                preview?.resetCamera()
-                status = "View reset"
-            }
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ToolShelf(
-                onAdd = { type ->
-                    val updated = scene.addPrimitive(type)
-                    scene = updated
-                    selectedObjectId = updated.objects.lastOrNull()?.id
-                    status = "${type.displayName} added"
+        val dockWidth = (maxWidth * 0.25f).coerceIn(190.dp, 226.dp)
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopEditorBar(
+                sceneName = scene.name,
+                status = status,
+                selectedObject = selectedObject,
+                onFocus = {
+                    preview?.focusObject(selectedObject)
+                    status = selectedObject?.let { "Focused on ${it.name}" } ?: "Nothing selected"
+                },
+                onSave = {
+                    scope.launch {
+                        status = "Saving…"
+                        val snapshot = scene
+                        val result = withContext(Dispatchers.IO) { repository.save(snapshot) }
+                        status = result.fold(
+                            onSuccess = { "Saved on this device" },
+                            onFailure = { "Save failed: ${it.message ?: "unknown error"}" }
+                        )
+                    }
+                },
+                onReload = {
+                    scope.launch {
+                        status = "Loading…"
+                        val loaded = withContext(Dispatchers.IO) { repository.load() }
+                        scene = loaded
+                        selectedObjectId = loaded.objects.firstOrNull()?.id
+                        status = "Project reloaded"
+                    }
                 },
                 onResetView = {
                     preview?.resetCamera()
@@ -142,106 +133,163 @@ fun EditorScreen() {
                 }
             )
 
-            Surface(
+            Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .weight(1f)
-                    .fillMaxHeight(),
-                color = PanelBackground,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, PanelBorder)
+                    .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { viewContext ->
-                            RenderplusGLSurfaceView(viewContext).also {
-                                preview = it
-                                it.updateScene(scene.objects, selectedObjectId)
-                            }
-                        },
-                        update = { it.updateScene(scene.objects, selectedObjectId) }
-                    )
-
-                    ViewportTag(
-                        text = "3D VIEWPORT",
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                    )
-
-                    ViewportTag(
-                        text = "1 FINGER ORBIT  •  2 FINGER PAN / ZOOM",
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(10.dp),
-                        subdued = true
-                    )
-
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(9.dp)
-                            .clickable {
-                                preview?.resetCamera()
-                                status = "View reset"
-                            },
-                        color = Color(0xDD111722),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, Color(0xFF344056))
-                    ) {
-                        Text(
-                            text = "RESET VIEW",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            color = Color(0xFF8EDBD2),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                ToolShelf(
+                    modifier = Modifier
+                        .width(66.dp)
+                        .fillMaxHeight(),
+                    onAdd = { type ->
+                        val updated = scene.addPrimitive(type)
+                        scene = updated
+                        selectedObjectId = updated.objects.lastOrNull()?.id
+                        status = "${type.displayName} added"
+                    },
+                    onResetView = {
+                        preview?.resetCamera()
+                        status = "View reset"
                     }
+                )
 
-                    if (scene.objects.isEmpty()) {
-                        Text(
-                            text = "Add an object from the left toolbar to start",
-                            modifier = Modifier.align(Alignment.Center),
-                            color = MutedText,
-                            fontSize = 13.sp
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    color = PanelBackground,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, PanelBorder)
+                ) {
+                    Box {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { viewContext ->
+                                RenderplusGLSurfaceView(viewContext).also {
+                                    preview = it
+                                    it.onObjectTapped = { tappedId ->
+                                        selectedObjectId = tappedId
+                                        val tapped = scene.objects.firstOrNull { item -> item.id == tappedId }
+                                        status = tapped?.let { item -> "${item.name} selected" } ?: "Selection cleared"
+                                    }
+                                    it.updateScene(scene.objects, selectedObjectId)
+                                }
+                            },
+                            update = { view ->
+                                view.onObjectTapped = { tappedId ->
+                                    selectedObjectId = tappedId
+                                    val tapped = scene.objects.firstOrNull { item -> item.id == tappedId }
+                                    status = tapped?.let { item -> "${item.name} selected" } ?: "Selection cleared"
+                                }
+                                view.updateScene(scene.objects, selectedObjectId)
+                            }
                         )
+
+                        ViewportTag(
+                            text = "3D VIEWPORT",
+                            modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                        )
+
+                        ViewportTag(
+                            text = "DRAG ORBIT  •  PINCH ZOOM  •  TWO FINGERS PAN",
+                            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                            subdued = true
+                        )
+
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .clickable {
+                                    preview?.resetCamera()
+                                    status = "View reset"
+                                },
+                            color = Color(0xDD111722),
+                            shape = RoundedCornerShape(7.dp),
+                            border = BorderStroke(1.dp, Color(0xFF344056))
+                        ) {
+                            Text(
+                                "RESET",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                color = Color(0xFF8EDBD2),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (scene.objects.isEmpty()) {
+                            Text(
+                                "Choose an object from the left shelf to start",
+                                modifier = Modifier.align(Alignment.Center),
+                                color = MutedText,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
+
+                RightEditorDock(
+                    modifier = Modifier
+                        .width(dockWidth)
+                        .fillMaxHeight(),
+                    objects = scene.objects,
+                    selectedObjectId = selectedObjectId,
+                    selectedObject = selectedObject,
+                    onSelect = { item ->
+                        selectedObjectId = item.id
+                        preview?.focusObject(item)
+                        status = "${item.name} selected"
+                    },
+                    onToggleVisibility = { item ->
+                        scene = scene.toggleVisibility(item.id)
+                        status = if (item.visible) "${item.name} hidden" else "${item.name} shown"
+                    },
+                    onTransform = { updated ->
+                        val id = selectedObjectId
+                        if (id != null) scene = scene.updateObject(id) { updated }
+                    },
+                    onDuplicate = {
+                        val id = selectedObjectId
+                        if (id != null) {
+                            val updated = scene.duplicateObject(id)
+                            scene = updated
+                            selectedObjectId = updated.objects.lastOrNull()?.id
+                            status = "Object duplicated"
+                        }
+                    },
+                    onResetTransform = {
+                        val id = selectedObjectId
+                        if (id != null) {
+                            scene = scene.updateObject(id) {
+                                it.copy(
+                                    x = 0f, y = 0f, z = 0f,
+                                    scale = 1f, scaleX = 1f, scaleY = 1f, scaleZ = 1f,
+                                    rotationX = 0f, rotationY = 0f, rotationZ = 0f
+                                )
+                            }
+                            status = "Transform reset"
+                        }
+                    },
+                    onDelete = {
+                        val id = selectedObjectId
+                        if (id != null) {
+                            scene = scene.removeObject(id)
+                            selectedObjectId = scene.objects.firstOrNull()?.id
+                            status = "Object deleted"
+                        }
+                    }
+                )
             }
 
-            RightEditorDock(
-                modifier = Modifier
-                    .width(248.dp)
-                    .fillMaxHeight(),
-                objects = scene.objects,
-                selectedObjectId = selectedObjectId,
-                selectedObject = selectedObject,
-                onSelect = { item ->
-                    selectedObjectId = item.id
-                    status = "${item.name} selected"
-                },
-                onTransform = { updated ->
-                    val id = selectedObjectId
-                    if (id != null) {
-                        scene = scene.updateObject(id) { updated }
-                    }
-                },
-                onDelete = {
-                    val id = selectedObjectId
-                    if (id != null) {
-                        scene = scene.removeObject(id)
-                        selectedObjectId = scene.objects.firstOrNull()?.id
-                        status = "Object deleted"
-                    }
-                }
+            EditorStatusBar(
+                objectCount = scene.objects.size,
+                selectedName = selectedObject?.name ?: "Nothing selected",
+                status = status
             )
         }
-
-        EditorStatusBar(
-            objectCount = scene.objects.size,
-            selectedName = selectedObject?.name ?: "Nothing selected",
-            status = status
-        )
     }
 }
 
@@ -249,31 +297,29 @@ fun EditorScreen() {
 private fun TopEditorBar(
     sceneName: String,
     status: String,
+    selectedObject: SceneObject?,
+    onFocus: () -> Unit,
     onSave: () -> Unit,
     onReload: () -> Unit,
     onResetView: () -> Unit
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp),
+        modifier = Modifier.fillMaxWidth().height(44.dp),
         color = Color(0xFF11151D),
         border = BorderStroke(1.dp, Color(0xFF222B39))
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(28.dp),
                 color = Accent,
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(7.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("R", color = Color(0xFF11152D), fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("R", color = Color(0xFF11152D), fontSize = 17.sp, fontWeight = FontWeight.Black)
                 }
             }
 
@@ -281,96 +327,104 @@ private fun TopEditorBar(
                 Text(
                     text = "RENDERPLUS  /  ${sceneName.uppercase(Locale.ROOT)}",
                     color = PrimaryText,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = status,
-                    color = MutedText,
-                    fontSize = 9.sp,
-                    maxLines = 1
-                )
+                Text(status, color = MutedText, fontSize = 8.sp, maxLines = 1)
             }
 
             Text(
                 text = "OBJECT MODE",
                 color = Color(0xFF8EDBD2),
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
 
-            OutlinedButton(
-                onClick = onResetView,
-                modifier = Modifier.height(34.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, PanelBorder)
-            ) {
-                Text("VIEW", color = PrimaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
+            CompactToolbarButton("FOCUS", onFocus, enabled = selectedObject != null)
+            CompactToolbarButton("VIEW", onResetView)
+            CompactToolbarButton("LOAD", onReload)
+            CompactToolbarButton("SAVE", onSave, filled = true)
+        }
+    }
+}
 
-            OutlinedButton(
-                onClick = onReload,
-                modifier = Modifier.height(34.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, PanelBorder)
-            ) {
-                Text("RELOAD", color = PrimaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Button(
-                onClick = onSave,
-                modifier = Modifier.height(34.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent,
-                    contentColor = Color(0xFF10142A)
-                )
-            ) {
-                Text("SAVE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
+@Composable
+private fun CompactToolbarButton(
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    filled: Boolean = false
+) {
+    if (filled) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.height(31.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            shape = RoundedCornerShape(7.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Accent,
+                contentColor = Color(0xFF10142A),
+                disabledContainerColor = Color(0xFF293044),
+                disabledContentColor = MutedText
+            )
+        ) {
+            Text(label, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.height(31.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            shape = RoundedCornerShape(7.dp),
+            border = BorderStroke(1.dp, PanelBorder)
+        ) {
+            Text(label, color = if (enabled) PrimaryText else MutedText, fontSize = 8.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
 private fun ToolShelf(
+    modifier: Modifier,
     onAdd: (PrimitiveType) -> Unit,
     onResetView: () -> Unit
 ) {
     Surface(
-        modifier = Modifier
-            .width(70.dp)
-            .fillMaxHeight(),
+        modifier = modifier,
         color = PanelBackground,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, PanelBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 9.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 5.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Text(
-                text = "ADD",
-                color = MutedText,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp
-            )
-            ShelfAction(symbol = "□", label = "Cube", onClick = { onAdd(PrimitiveType.CUBE) })
-            ShelfAction(symbol = "○", label = "Sphere", onClick = { onAdd(PrimitiveType.SPHERE) })
-            ShelfAction(symbol = "▯", label = "Cylinder", onClick = { onAdd(PrimitiveType.CYLINDER) })
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            ShelfAction(symbol = "⌂", label = "Reset", onClick = onResetView, accent = true)
+            Text("CREATE", color = MutedText, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            PrimitiveType.values().forEach { type ->
+                ShelfAction(
+                    symbol = when (type) {
+                        PrimitiveType.CUBE -> "□"
+                        PrimitiveType.SPHERE -> "○"
+                        PrimitiveType.CYLINDER -> "▯"
+                        PrimitiveType.PLANE -> "▱"
+                        PrimitiveType.CONE -> "△"
+                        PrimitiveType.TORUS -> "◎"
+                    },
+                    label = type.displayName.uppercase(Locale.ROOT),
+                    onClick = { onAdd(type) }
+                )
+            }
+            Spacer(modifier = Modifier.height(5.dp))
+            ShelfAction(symbol = "⌂", label = "RESET", onClick = onResetView, accent = true)
         }
     }
 }
@@ -383,12 +437,9 @@ private fun ShelfAction(
     accent: Boolean = false
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().height(49.dp).clickable(onClick = onClick),
         color = if (accent) Color(0xFF28344B) else Color(0xFF1B2230),
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, if (accent) Color(0xFF53658A) else Color(0xFF2B3547))
     ) {
         Column(
@@ -396,16 +447,19 @@ private fun ShelfAction(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = symbol,
+                symbol,
                 color = if (accent) Color(0xFF8EDBD2) else Accent,
-                fontSize = 20.sp,
+                fontSize = 16.sp,
+                lineHeight = 17.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = label,
+                label,
                 color = PrimaryText,
-                fontSize = 9.sp,
-                maxLines = 1
+                fontSize = 7.sp,
+                lineHeight = 8.sp,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -418,134 +472,103 @@ private fun RightEditorDock(
     selectedObjectId: String?,
     selectedObject: SceneObject?,
     onSelect: (SceneObject) -> Unit,
+    onToggleVisibility: (SceneObject) -> Unit,
     onTransform: (SceneObject) -> Unit,
+    onDuplicate: () -> Unit,
+    onResetTransform: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(116.dp),
+            modifier = Modifier.fillMaxWidth().weight(0.32f, fill = false),
             color = PanelBackground,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, PanelBorder)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                DockHeader(title = "OUTLINER", detail = "${objects.size}")
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                DockHeader("OUTLINER", "${objects.size}")
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     objects.forEach { item ->
                         val selected = item.id == selectedObjectId
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(29.dp)
-                                .clickable { onSelect(item) },
+                            modifier = Modifier.fillMaxWidth().height(27.dp),
                             color = if (selected) Color(0xFF303B59) else Color.Transparent,
                             shape = RoundedCornerShape(6.dp),
                             border = if (selected) BorderStroke(1.dp, Color(0xFF7F91D5)) else null
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 7.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = when (item.primitive) {
+                                    when (item.primitive) {
                                         PrimitiveType.CUBE -> "□"
                                         PrimitiveType.SPHERE -> "○"
                                         PrimitiveType.CYLINDER -> "▯"
+                                        PrimitiveType.PLANE -> "▱"
+                                        PrimitiveType.CONE -> "△"
+                                        PrimitiveType.TORUS -> "◎"
                                     },
                                     color = Accent,
-                                    fontSize = 13.sp
+                                    fontSize = 11.sp
                                 )
                                 Text(
-                                    text = item.name,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = 7.dp),
-                                    color = PrimaryText,
-                                    fontSize = 10.sp,
+                                    item.name,
+                                    modifier = Modifier.weight(1f).clickable { onSelect(item) }.padding(start = 4.dp),
+                                    color = if (item.visible) PrimaryText else MutedText,
+                                    fontSize = 8.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (selected) {
-                                    Text("●", color = Color(0xFF8EDBD2), fontSize = 7.sp)
-                                }
+                                Text(
+                                    if (item.visible) "◉" else "○",
+                                    modifier = Modifier.clickable { onToggleVisibility(item) }.padding(horizontal = 3.dp, vertical = 4.dp),
+                                    color = if (item.visible) Color(0xFF8EDBD2) else MutedText,
+                                    fontSize = 10.sp
+                                )
                             }
                         }
                     }
-                    if (objects.isEmpty()) {
-                        Text("Scene is empty", color = MutedText, fontSize = 10.sp)
-                    }
+                    if (objects.isEmpty()) Text("Scene is empty", color = MutedText, fontSize = 9.sp)
                 }
             }
         }
 
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f),
             color = PanelBackground,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, PanelBorder)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                DockHeader(
-                    title = "PROPERTIES",
-                    detail = selectedObject?.name?.uppercase(Locale.ROOT) ?: "—"
-                )
-
+                DockHeader("PROPERTIES", selectedObject?.name?.uppercase(Locale.ROOT) ?: "—")
                 if (selectedObject != null) {
-                    TransformSlider("X", selectedObject.x, -10f..10f) {
-                        onTransform(selectedObject.copy(x = it))
-                    }
-                    TransformSlider("Y", selectedObject.y, -10f..10f) {
-                        onTransform(selectedObject.copy(y = it))
-                    }
-                    TransformSlider("Z", selectedObject.z, -10f..10f) {
-                        onTransform(selectedObject.copy(z = it))
-                    }
-                    TransformSlider("SIZE", selectedObject.scale, 0.25f..3f) {
-                        onTransform(selectedObject.copy(scale = it))
-                    }
-                    TransformSlider("ROT Y", selectedObject.rotationY, -180f..180f) {
-                        onTransform(selectedObject.copy(rotationY = it))
-                    }
+                    TransformSlider("POS X", selectedObject.x, -10f..10f) { onTransform(selectedObject.copy(x = it)) }
+                    TransformSlider("POS Y", selectedObject.y, -10f..10f) { onTransform(selectedObject.copy(y = it)) }
+                    TransformSlider("POS Z", selectedObject.z, -10f..10f) { onTransform(selectedObject.copy(z = it)) }
+                    PropertyDivider()
+                    TransformSlider("ROT X", selectedObject.rotationX, -180f..180f) { onTransform(selectedObject.copy(rotationX = it)) }
+                    TransformSlider("ROT Y", selectedObject.rotationY, -180f..180f) { onTransform(selectedObject.copy(rotationY = it)) }
+                    TransformSlider("ROT Z", selectedObject.rotationZ, -180f..180f) { onTransform(selectedObject.copy(rotationZ = it)) }
+                    PropertyDivider()
+                    TransformSlider("SIZE", selectedObject.scale, 0.1f..4f) { onTransform(selectedObject.copy(scale = it)) }
+                    TransformSlider("SCALE X", selectedObject.scaleX, 0.1f..3f) { onTransform(selectedObject.copy(scaleX = it)) }
+                    TransformSlider("SCALE Y", selectedObject.scaleY, 0.1f..3f) { onTransform(selectedObject.copy(scaleY = it)) }
+                    TransformSlider("SCALE Z", selectedObject.scaleZ, 0.1f..3f) { onTransform(selectedObject.copy(scaleZ = it)) }
 
-                    OutlinedButton(
-                        onClick = onDelete,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .padding(top = 2.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, Color(0xFF6A414D))
-                    ) {
-                        Text("DELETE SELECTED", color = Color(0xFFE59A9A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        DockActionButton("DUPLICATE", onDuplicate, modifier = Modifier.weight(1f))
+                        DockActionButton("RESET", onResetTransform, modifier = Modifier.weight(1f))
                     }
+                    DockActionButton("DELETE OBJECT", onDelete, danger = true)
                 } else {
-                    Text(
-                        text = "Select an object in the Outliner to edit its transform.",
-                        color = MutedText,
-                        fontSize = 10.sp
-                    )
+                    Text("Tap an object in the viewport or Outliner.", color = MutedText, fontSize = 9.sp)
                 }
             }
         }
@@ -555,28 +578,27 @@ private fun RightEditorDock(
 @Composable
 private fun DockHeader(title: String, detail: String) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(23.dp),
+        modifier = Modifier.fillMaxWidth().height(21.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = title,
+            title,
             modifier = Modifier.weight(1f),
             color = MutedText,
-            fontSize = 9.sp,
+            fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.7.sp
+            letterSpacing = 0.6.sp,
+            maxLines = 1
         )
-        Text(
-            text = detail,
-            color = Color(0xFF8EDBD2),
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(detail, color = Color(0xFF8EDBD2), fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
+}
+
+@Composable
+private fun PropertyDivider() {
+    Spacer(
+        modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF293346)).padding(vertical = 2.dp)
+    )
 }
 
 @Composable
@@ -587,88 +609,99 @@ private fun TransformSlider(
     onValueChange: (Float) -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(34.dp),
+        modifier = Modifier.fillMaxWidth().height(29.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = label,
-            modifier = Modifier.width(42.dp),
+            label,
+            modifier = Modifier.width(43.dp),
             color = MutedText,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 7.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
         )
         Slider(
             value = value.coerceIn(range),
             onValueChange = onValueChange,
             valueRange = range,
-            modifier = Modifier
-                .weight(1f)
-                .height(30.dp)
+            modifier = Modifier.weight(1f).height(27.dp)
         )
         Text(
-            text = String.format(Locale.US, "%.1f", value),
-            modifier = Modifier.width(34.dp),
+            String.format(Locale.US, "%.1f", value),
+            modifier = Modifier.width(28.dp),
             color = PrimaryText,
-            fontSize = 9.sp
+            fontSize = 7.sp,
+            maxLines = 1
         )
     }
 }
 
 @Composable
-private fun ViewportTag(
-    text: String,
+private fun DockActionButton(
+    label: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    subdued: Boolean = false
+    danger: Boolean = false
 ) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(31.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+        shape = RoundedCornerShape(7.dp),
+        border = BorderStroke(1.dp, if (danger) Color(0xFF6A414D) else PanelBorder)
+    ) {
+        Text(
+            label,
+            color = if (danger) Color(0xFFE59A9A) else PrimaryText,
+            fontSize = 7.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ViewportTag(text: String, modifier: Modifier = Modifier, subdued: Boolean = false) {
     Surface(
         modifier = modifier,
         color = Color(0xCC111722),
-        shape = RoundedCornerShape(7.dp),
+        shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, Color(0x332F3B50))
     ) {
         Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            text,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             color = if (subdued) MutedText else Color(0xFFB8C2D6),
-            fontSize = 9.sp,
+            fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.4.sp
+            letterSpacing = 0.3.sp,
+            maxLines = 1
         )
     }
 }
 
 @Composable
-private fun EditorStatusBar(
-    objectCount: Int,
-    selectedName: String,
-    status: String
-) {
+private fun EditorStatusBar(objectCount: Int, selectedName: String, status: String) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(23.dp),
+        modifier = Modifier.fillMaxWidth().height(20.dp),
         color = Color(0xFF11151D),
         border = BorderStroke(1.dp, Color(0xFF222B39))
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("SCENE", color = Color(0xFF8EDBD2), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            Text("  •  $objectCount OBJECTS", color = MutedText, fontSize = 8.sp)
+            Text("SCENE", color = Color(0xFF8EDBD2), fontSize = 7.sp, fontWeight = FontWeight.Bold)
+            Text("  •  $objectCount OBJECTS", color = MutedText, fontSize = 7.sp)
             Text(
-                text = "  •  $selectedName",
+                "  •  $selectedName",
                 modifier = Modifier.weight(1f),
                 color = MutedText,
-                fontSize = 8.sp,
+                fontSize = 7.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(status.uppercase(Locale.ROOT), color = Color(0xFF78869D), fontSize = 8.sp, maxLines = 1)
+            Text(status.uppercase(Locale.ROOT), color = Color(0xFF78869D), fontSize = 7.sp, maxLines = 1)
         }
     }
 }

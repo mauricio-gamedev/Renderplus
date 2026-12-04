@@ -13,6 +13,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.tan
 
 class ScenePreviewRenderer : GLSurfaceView.Renderer {
     @Volatile
@@ -28,7 +29,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
     private var cameraPitch = 12f
 
     @Volatile
-    private var cameraDistance = 7.2f
+    private var cameraDistance = 9f
 
     @Volatile
     private var cameraTargetX = 0f
@@ -67,7 +68,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
     fun zoomBy(factor: Float) {
         if (factor.isFinite() && factor > 0f) {
-            cameraDistance = (cameraDistance * factor).coerceIn(3.2f, 30f)
+            cameraDistance = (cameraDistance * factor).coerceIn(3.2f, 40f)
         }
     }
 
@@ -90,13 +91,74 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         cameraTargetZ += moveRight * rightZ + moveUp * upZ
     }
 
+    fun focusObject(item: SceneObject) {
+        cameraTargetX = item.x
+        cameraTargetY = item.y
+        cameraTargetZ = item.z
+    }
+
     fun resetCamera() {
         cameraYaw = 0f
         cameraPitch = 12f
-        cameraDistance = 7.2f
+        cameraDistance = 9f
         cameraTargetX = 0f
         cameraTargetY = 0f
         cameraTargetZ = 0f
+    }
+
+    fun pickObject(screenX: Float, screenY: Float, viewportWidth: Int, viewportHeight: Int): String? {
+        val width = viewportWidth.coerceAtLeast(1)
+        val height = viewportHeight.coerceAtLeast(1)
+        val yaw = Math.toRadians(cameraYaw.toDouble())
+        val pitch = Math.toRadians(cameraPitch.toDouble())
+        val distance = cameraDistance
+
+        val eyeX = cameraTargetX + (sin(yaw) * cos(pitch) * distance).toFloat()
+        val eyeY = cameraTargetY + (sin(pitch) * distance).toFloat()
+        val eyeZ = cameraTargetZ + (cos(yaw) * cos(pitch) * distance).toFloat()
+
+        val view = FloatArray(16)
+        val projection = FloatArray(16)
+        val viewProjection = FloatArray(16)
+        Matrix.setLookAtM(
+            view, 0,
+            eyeX, eyeY, eyeZ,
+            cameraTargetX, cameraTargetY, cameraTargetZ,
+            0f, 1f, 0f
+        )
+        Matrix.perspectiveM(projection, 0, 42f, width.toFloat() / height.toFloat(), 0.1f, 100f)
+        Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
+
+        var bestId: String? = null
+        var bestDepth = Float.POSITIVE_INFINITY
+
+        sceneObjects.filter { it.visible }.forEach { item ->
+            val world = floatArrayOf(item.x, item.y, item.z, 1f)
+            val clip = FloatArray(4)
+            Matrix.multiplyMV(clip, 0, viewProjection, 0, world, 0)
+            if (clip[3] <= 0f) return@forEach
+
+            val ndcX = clip[0] / clip[3]
+            val ndcY = clip[1] / clip[3]
+            if (ndcX !in -1.2f..1.2f || ndcY !in -1.2f..1.2f) return@forEach
+
+            val objectX = (ndcX * 0.5f + 0.5f) * width
+            val objectY = (1f - (ndcY * 0.5f + 0.5f)) * height
+            val dx = objectX - screenX
+            val dy = objectY - screenY
+            val worldScale = item.scale * maxOf(item.scaleX, item.scaleY, item.scaleZ)
+            val radius = (
+                (height * 0.5f) / tan(Math.toRadians(21.0)).toFloat() *
+                    worldScale / clip[3]
+                ).coerceIn(20f, height * 0.3f)
+            val distanceFromCenter = dx * dx + dy * dy
+
+            if (distanceFromCenter <= radius * radius && clip[3] < bestDepth) {
+                bestDepth = clip[3]
+                bestId = item.id
+            }
+        }
+        return bestId
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -111,6 +173,9 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 PrimitiveType.CUBE -> createCubeMesh()
                 PrimitiveType.SPHERE -> createSphereMesh()
                 PrimitiveType.CYLINDER -> createCylinderMesh()
+                PrimitiveType.PLANE -> createPlaneMesh()
+                PrimitiveType.CONE -> createConeMesh()
+                PrimitiveType.TORUS -> createTorusMesh()
             }
             meshBuffers[primitive] = createBuffer(data)
             meshVertexCounts[primitive] = data.size / FLOATS_PER_VERTEX
@@ -179,7 +244,6 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glEnableVertexAttribArray(colorHandle)
 
-        // World grid and axis lines are drawn on the XZ ground plane below the primitives.
         gridBuffer.position(0)
         GLES20.glVertexAttribPointer(
             positionHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer
@@ -196,6 +260,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         GLES20.glDrawArrays(GLES20.GL_LINES, 0, gridVertexCount)
 
         sceneObjects.forEach { item ->
+            if (!item.visible) return@forEach
             val buffer = meshBuffers[item.primitive] ?: return@forEach
             buffer.position(0)
             GLES20.glVertexAttribPointer(
@@ -212,7 +277,12 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
             Matrix.rotateM(modelMatrix, 0, item.rotationX, 1f, 0f, 0f)
             Matrix.rotateM(modelMatrix, 0, item.rotationY, 0f, 1f, 0f)
             Matrix.rotateM(modelMatrix, 0, item.rotationZ, 0f, 0f, 1f)
-            Matrix.scaleM(modelMatrix, 0, item.scale, item.scale, item.scale)
+            Matrix.scaleM(
+                modelMatrix, 0,
+                item.scale * item.scaleX,
+                item.scale * item.scaleY,
+                item.scale * item.scaleZ
+            )
 
             Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
             Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
@@ -364,6 +434,62 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         return builder.build()
     }
 
+    private fun createPlaneMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.38f, 0.66f, 0.88f))
+        val a = point(-1f, 0f, -1f)
+        val b = point(1f, 0f, -1f)
+        val c = point(1f, 0f, 1f)
+        val d = point(-1f, 0f, 1f)
+        builder.quad(a, b, c, d)
+        return builder.build()
+    }
+
+    private fun createConeMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.90f, 0.57f, 0.34f))
+        val tip = point(0f, 1f, 0f)
+        val center = point(0f, -1f, 0f)
+        val segments = 28
+        for (index in 0 until segments) {
+            val a0 = 2.0 * PI * index / segments
+            val a1 = 2.0 * PI * (index + 1) / segments
+            val p0 = point(cos(a0).toFloat(), -1f, sin(a0).toFloat())
+            val p1 = point(cos(a1).toFloat(), -1f, sin(a1).toFloat())
+            builder.triangle(p0, p1, tip)
+            builder.triangle(center, p1, p0)
+        }
+        return builder.build()
+    }
+
+    private fun createTorusMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.76f, 0.50f, 0.92f))
+        val majorSegments = 32
+        val minorSegments = 12
+        val majorRadius = 0.72
+        val minorRadius = 0.28
+
+        fun torusPoint(major: Int, minor: Int): FloatArray {
+            val u = 2.0 * PI * major / majorSegments
+            val v = 2.0 * PI * minor / minorSegments
+            val ring = majorRadius + minorRadius * cos(v)
+            return point(
+                (ring * cos(u)).toFloat(),
+                (minorRadius * sin(v)).toFloat(),
+                (ring * sin(u)).toFloat()
+            )
+        }
+
+        for (major in 0 until majorSegments) {
+            for (minor in 0 until minorSegments) {
+                val a = torusPoint(major, minor)
+                val b = torusPoint((major + 1) % majorSegments, minor)
+                val c = torusPoint((major + 1) % majorSegments, (minor + 1) % minorSegments)
+                val d = torusPoint(major, (minor + 1) % minorSegments)
+                builder.quad(a, b, c, d)
+            }
+        }
+        return builder.build()
+    }
+
     private class MeshBuilder(private val color: FloatArray) {
         private val data = ArrayList<Float>()
 
@@ -414,7 +540,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
             varying vec3 vColor;
             void main() {
                 vec3 highlight = vec3(1.0, 0.78, 0.38);
-                vec3 color = mix(vColor, highlight, uSelected * 0.42);
+                vec3 color = mix(vColor, highlight, uSelected * 0.30);
                 gl_FragColor = vec4(color, 1.0);
             }
         """

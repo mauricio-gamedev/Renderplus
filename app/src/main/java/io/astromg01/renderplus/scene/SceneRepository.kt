@@ -30,16 +30,25 @@ class SceneRepository(context: Context) {
                     .put("rotationX", item.rotationX.toDouble())
                     .put("rotationY", item.rotationY.toDouble())
                     .put("rotationZ", item.rotationZ.toDouble())
+                    .put("scaleX", item.scaleX.toDouble())
+                    .put("scaleY", item.scaleY.toDouble())
+                    .put("scaleZ", item.scaleZ.toDouble())
+                    .put("visible", item.visible)
             )
         }
 
         val root = JSONObject()
             .put("format", "renderplus-scene")
-            .put("version", 2)
+            .put("version", 3)
             .put("name", document.name)
             .put("objects", objectsJson)
 
-        projectFile.writeText(root.toString(2))
+        val tempFile = File(projectFile.parentFile, projectFile.name + ".tmp")
+        tempFile.writeText(root.toString(2))
+        if (!tempFile.renameTo(projectFile)) {
+            projectFile.writeText(tempFile.readText())
+            tempFile.delete()
+        }
         projectFile
     }
 
@@ -60,6 +69,7 @@ class SceneRepository(context: Context) {
                         PrimitiveType.valueOf(item.optString("primitive", "CUBE"))
                     }.getOrDefault(PrimitiveType.CUBE)
 
+                    val legacyScale = item.optDouble("scale", 1.0).toFloat()
                     add(
                         SceneObject(
                             id = item.optString("id", "object-$index"),
@@ -67,11 +77,15 @@ class SceneRepository(context: Context) {
                             x = item.optDouble("x", 0.0).toFloat(),
                             y = item.optDouble("y", 0.0).toFloat(),
                             z = item.optDouble("z", 0.0).toFloat(),
-                            scale = item.optDouble("scale", 1.0).toFloat(),
+                            scale = legacyScale,
                             rotationX = item.optDouble("rotationX", 0.0).toFloat(),
                             rotationY = item.optDouble("rotationY", 0.0).toFloat(),
                             rotationZ = item.optDouble("rotationZ", 0.0).toFloat(),
-                            primitive = primitive
+                            primitive = primitive,
+                            scaleX = item.optDouble("scaleX", 1.0).toFloat(),
+                            scaleY = item.optDouble("scaleY", 1.0).toFloat(),
+                            scaleZ = item.optDouble("scaleZ", 1.0).toFloat(),
+                            visible = item.optBoolean("visible", true)
                         )
                     )
                 }

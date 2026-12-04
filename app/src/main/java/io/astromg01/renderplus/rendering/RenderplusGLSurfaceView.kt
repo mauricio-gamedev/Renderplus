@@ -5,6 +5,7 @@ import android.opengl.GLSurfaceView
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import io.astromg01.renderplus.scene.SceneObject
+import kotlin.math.abs
 
 class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
     private val sceneRenderer = ScenePreviewRenderer()
@@ -18,9 +19,14 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
         }
     )
 
+    var onObjectTapped: ((String?) -> Unit)? = null
+
     private var previousX = 0f
     private var previousY = 0f
+    private var downX = 0f
+    private var downY = 0f
     private var hasPreviousTouch = false
+    private var hasMoved = false
     private var previousCentroidX = 0f
     private var previousCentroidY = 0f
     private var hasPreviousCentroid = false
@@ -40,6 +46,10 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
         sceneRenderer.resetCamera()
     }
 
+    fun focusObject(item: SceneObject?) {
+        if (item != null) sceneRenderer.focusObject(item)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
 
@@ -47,32 +57,40 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
             MotionEvent.ACTION_DOWN -> {
                 previousX = event.x
                 previousY = event.y
+                downX = event.x
+                downY = event.y
                 hasPreviousTouch = true
                 hasPreviousCentroid = false
+                hasMoved = false
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 updateCentroid(event)
                 hasPreviousCentroid = true
                 hasPreviousTouch = false
+                hasMoved = true
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (event.pointerCount >= 2) {
                     val centroid = centroid(event)
                     if (hasPreviousCentroid) {
-                        sceneRenderer.pan(
-                            centroid.first - previousCentroidX,
-                            centroid.second - previousCentroidY,
-                            height
-                        )
+                        val dx = centroid.first - previousCentroidX
+                        val dy = centroid.second - previousCentroidY
+                        if (abs(dx) + abs(dy) > 1f) hasMoved = true
+                        sceneRenderer.pan(dx, dy, height)
                     }
                     previousCentroidX = centroid.first
                     previousCentroidY = centroid.second
                     hasPreviousCentroid = true
                     hasPreviousTouch = false
                 } else if (!scaleDetector.isInProgress && hasPreviousTouch) {
-                    sceneRenderer.orbit(event.x - previousX, event.y - previousY)
+                    val dx = event.x - previousX
+                    val dy = event.y - previousY
+                    if (abs(event.x - downX) + abs(event.y - downY) > 14f) {
+                        hasMoved = true
+                    }
+                    sceneRenderer.orbit(dx, dy)
                     previousX = event.x
                     previousY = event.y
                 } else if (event.pointerCount == 1) {
@@ -87,9 +105,24 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
                 hasPreviousTouch = false
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
+                if (!hasMoved && !scaleDetector.isInProgress && event.pointerCount == 1) {
+                    val selectedId = sceneRenderer.pickObject(
+                        event.x,
+                        event.y,
+                        width.coerceAtLeast(1),
+                        height.coerceAtLeast(1)
+                    )
+                    onObjectTapped?.invoke(selectedId)
+                }
                 hasPreviousTouch = false
                 hasPreviousCentroid = false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                hasPreviousTouch = false
+                hasPreviousCentroid = false
+                hasMoved = false
             }
         }
 

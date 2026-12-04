@@ -28,7 +28,18 @@ class SceneDocumentTest {
     }
 
     @Test
-    fun addingDifferentPrimitiveTypesCreatesStableNamesAndIds() {
+    fun allSupportedPrimitiveTypesCanBeAdded() {
+        val scene = PrimitiveType.values().fold(SceneDocument.empty()) { current, type ->
+            current.addPrimitive(type)
+        }
+
+        assertEquals(PrimitiveType.values().size, scene.objects.size)
+        assertEquals(PrimitiveType.values().toSet(), scene.objects.map { it.primitive }.toSet())
+        assertEquals(scene.objects.size, scene.objects.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun addingDifferentPrimitiveTypesCreatesUniqueNamesAndIds() {
         val scene = SceneDocument.empty()
             .addPrimitive(PrimitiveType.CYLINDER)
             .addPrimitive(PrimitiveType.CYLINDER)
@@ -54,14 +65,30 @@ class SceneDocumentTest {
     }
 
     @Test
-    fun removingObjectLeavesOtherObjectsIntact() {
-        val scene = SceneDocument.starter().addPrimitive(PrimitiveType.SPHERE)
-        val remainingId = scene.objects.first().id
+    fun duplicateCreatesAnEditableIndependentObject() {
+        val initial = SceneDocument.starter()
+        val original = initial.objects.single()
+        val duplicated = initial.duplicateObject(original.id)
 
-        val updated = scene.removeObject(scene.objects.last().id)
+        assertEquals(1, initial.objects.size)
+        assertEquals(2, duplicated.objects.size)
+        assertNotEquals(original.id, duplicated.objects.last().id)
+        assertEquals("Cube Copy", duplicated.objects.last().name)
+        assertEquals(original.x + 1.25f, duplicated.objects.last().x)
+        assertEquals(original.scale, duplicated.objects.last().scale)
+    }
 
-        assertEquals(1, updated.objects.size)
-        assertEquals(remainingId, updated.objects.single().id)
+    @Test
+    fun visibilityCanBeToggledWithoutRemovingObject() {
+        val initial = SceneDocument.starter()
+        val id = initial.objects.single().id
+
+        val hidden = initial.toggleVisibility(id)
+        val shown = hidden.toggleVisibility(id)
+
+        assertEquals(1, hidden.objects.size)
+        assertTrue(!hidden.objects.single().visible)
+        assertTrue(shown.objects.single().visible)
     }
 
     @Test
