@@ -190,6 +190,9 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 PrimitiveType.CONE -> createConeMesh()
                 PrimitiveType.TORUS -> createTorusMesh()
                 PrimitiveType.ICOSPHERE -> createIcosphereMesh()
+                PrimitiveType.PYRAMID -> createPyramidMesh()
+                PrimitiveType.OCTAHEDRON -> createOctahedronMesh()
+                PrimitiveType.CAPSULE -> createCapsuleMesh()
             }
             meshBuffers[primitive] = createBuffer(data)
             meshVertexCounts[primitive] = data.size / FLOATS_PER_VERTEX
@@ -322,6 +325,79 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(colorHandle)
+    }
+
+    private fun createPyramidMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.88f, 0.58f, 0.30f))
+        val tip = point(0f, 1f, 0f)
+        val a = point(-1f, -1f, -1f)
+        val b = point(1f, -1f, -1f)
+        val c = point(1f, -1f, 1f)
+        val d = point(-1f, -1f, 1f)
+        builder.triangle(a, b, tip)
+        builder.triangle(b, c, tip)
+        builder.triangle(c, d, tip)
+        builder.triangle(d, a, tip)
+        builder.quad(d, c, b, a)
+        return builder.build()
+    }
+
+    private fun createOctahedronMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.64f, 0.78f, 0.94f))
+        val top = point(0f, 1f, 0f)
+        val bottom = point(0f, -1f, 0f)
+        val north = point(0f, 0f, -1f)
+        val east = point(1f, 0f, 0f)
+        val south = point(0f, 0f, 1f)
+        val west = point(-1f, 0f, 0f)
+        builder.triangle(top, north, east)
+        builder.triangle(top, east, south)
+        builder.triangle(top, south, west)
+        builder.triangle(top, west, north)
+        builder.triangle(bottom, east, north)
+        builder.triangle(bottom, south, east)
+        builder.triangle(bottom, west, south)
+        builder.triangle(bottom, north, west)
+        return builder.build()
+    }
+
+    private fun createCapsuleMesh(): FloatArray {
+        val builder = MeshBuilder(floatArrayOf(0.34f, 0.78f, 0.70f))
+        val segments = 20
+        val hemisphereSteps = 6
+        val radius = 0.58f
+        val halfCylinder = 0.42f
+        val rings = ArrayList<Pair<Float, Float>>()
+        for (step in 0..hemisphereSteps) {
+            val angle = -PI / 2.0 + (PI / 2.0) * step / hemisphereSteps
+            rings += Pair(
+                -halfCylinder + (radius * kotlin.math.sin(angle)).toFloat(),
+                (radius * kotlin.math.cos(angle)).toFloat()
+            )
+        }
+        rings += Pair(halfCylinder, radius)
+        for (step in 1..hemisphereSteps) {
+            val angle = (PI / 2.0) * step / hemisphereSteps
+            rings += Pair(
+                halfCylinder + (radius * kotlin.math.sin(angle)).toFloat(),
+                (radius * kotlin.math.cos(angle)).toFloat()
+            )
+        }
+
+        for (ringIndex in 0 until rings.lastIndex) {
+            val (y0, r0) = rings[ringIndex]
+            val (y1, r1) = rings[ringIndex + 1]
+            for (segment in 0 until segments) {
+                val angle0 = 2.0 * PI * segment / segments
+                val angle1 = 2.0 * PI * (segment + 1) / segments
+                val a = point((kotlin.math.cos(angle0) * r0).toFloat(), y0, (kotlin.math.sin(angle0) * r0).toFloat())
+                val b = point((kotlin.math.cos(angle1) * r0).toFloat(), y0, (kotlin.math.sin(angle1) * r0).toFloat())
+                val c = point((kotlin.math.cos(angle1) * r1).toFloat(), y1, (kotlin.math.sin(angle1) * r1).toFloat())
+                val d = point((kotlin.math.cos(angle0) * r1).toFloat(), y1, (kotlin.math.sin(angle0) * r1).toFloat())
+                builder.quad(a, b, c, d)
+            }
+        }
+        return builder.build()
     }
 
     private fun createIcosphereMesh(): FloatArray {

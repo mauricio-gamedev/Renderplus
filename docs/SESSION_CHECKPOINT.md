@@ -98,11 +98,33 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Custom keyframes currently animate whole-object transforms. There are no UV tools, sculpt/edit topology, bevel/subdivision/boolean stack, curves, material nodes, texture painting, real light objects, physics, compositor, F-curve graph editor, audio, video sequencing, MP4 export, GLB/glTF export, or Godot export.
 - The camera tool operates the current preview camera track and is not a full lens/lighting/render pipeline.
 
+
+## 0.9.0 implementation in this increment
+- Fixed the AI Creator dialog for short landscape displays: the prompt and generated-plan area now scroll independently, while the bottom action bar stays pinned with a visible EXECUTE button. The keyboard is hidden when generating or executing.
+- Editing the prompt invalidates an earlier plan, preventing an old plan from being executed against a changed request.
+- Executing a plan that contains object or camera keyframes automatically starts timeline preview playback; ordinary camera keyframes now update the viewport camera on non-film clips as well as film clips.
+- Added three real editable native mesh primitives to the editor and AI catalog: Pyramid, Octahedron, and Capsule. The OpenGL ES renderer builds and draws each mesh; the project format stores their enum names like existing primitives.
+- Added AI-addressable aliases for every child object inside a resource kit, such as `lab/Reactor Core`, so the model can animate or recolor exact kit parts rather than only the first object.
+- Added AI action `set_camera_keyframe` for editable camera yaw, pitch, distance, target and interpolation keyframes on any animation clip.
+- Added AI action `configure_animation_clip` for FPS, start/end frame, and loop state.
+- Added AI action `set_material_color` for validated custom `#RRGGBB` base colors using the existing viewport material tint system.
+- Updated the AI planning rules: normal animated-scene requests should build an environment and animate its named components; `build_film` is reserved for explicit short-film/movie/storyboard requests.
+- Added tests for resource-kit child aliases, camera interpolation and clip configuration, all registered mesh primitives, and valid/invalid custom material colors. NativeToolAgentTest now contains 12 tests.
+- Bumped Android app version to 0.9.0 / versionCode 9.
+
+## 0.9.0 preview installation note
+- The 0.9 debug package uses application ID suffix `.preview09` and label `Renderplus Preview 0.9`. This deliberately installs beside the earlier `.preview` build and the original app, preserving their projects and provider credentials.
+- Each preview package has isolated storage, so configure the OpenRouter key in Preview 0.9 again. Do not uninstall earlier Renderplus or Preview packages while they contain projects you want to keep.
+- The auto-generated GitHub Actions debug certificate changes between runners. Future in-place Preview 0.9 updates need a stable signing key stored only in GitHub Actions Secrets; no key is committed.
+
+## 0.9.0 validation
+- 0.9.0 tests, debug APK assembly, artifact upload, and physical-device interaction testing are pending the new GitHub Actions runs and installation test.
+
 ## Exact next steps
-1. Validate 0.8.0 GitHub Actions compile, unit tests, debug APK assembly, and uploaded artifact; then test AI Create and generated scene save/reload on a physical device.
-2. Add true mesh edit mode, topology operations, bevel/subdivision/boolean modifiers, curves, and an editable modifier stack.
+1. Validate 0.9.0 GitHub Actions compile, unit tests, debug APK assembly, uploaded artifact, and physical-device AI Create execution; confirm save/reload of object and camera tracks.
+2. Add true mesh edit mode, vertex/edge/face selection, topology operations, bevel/subdivision/boolean modifiers, curves, and an editable modifier stack.
 3. Add object collections/hierarchy, parenting, constraints, full camera/lens controls, and F-curve Graph Editor.
-4. Add actual light objects, shadows, texture/UV tools, material nodes, fog, vertex wobble, and PSX render settings.
+4. Add real light objects and shadows, texture/UV tools, material nodes, fog, vertex wobble, and PSX render settings.
 5. Add mesh-based characters, armatures, skin weights, bone constraints, walk/run cycles, shape keys, and physics.
 6. Add compositing layers, audio tracks, video sequencing, and final MP4 export.
 7. Add GLB/glTF export and the planned Godot handoff.

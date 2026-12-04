@@ -22,6 +22,7 @@ data class NativeToolAction(
     val target: String? = null,
     val primitive: String? = null,
     val preset: String? = null,
+    val color: String? = null,
     val modifier: String? = null,
     val animation: String? = null,
     val name: String? = null,
@@ -33,6 +34,16 @@ data class NativeToolAction(
     val clipId: String? = null,
     val frame: Int? = null,
     val interpolation: String? = null,
+    val yaw: Float? = null,
+    val pitch: Float? = null,
+    val distance: Float? = null,
+    val cameraTargetX: Float? = null,
+    val cameraTargetY: Float? = null,
+    val cameraTargetZ: Float? = null,
+    val fps: Int? = null,
+    val startFrame: Int? = null,
+    val endFrame: Int? = null,
+    val loop: Boolean? = null,
     val title: String? = null,
     val logline: String? = null,
     val shots: List<NativeFilmShotSpec> = emptyList()
@@ -44,10 +55,13 @@ data class NativeToolAction(
         "rename_object" -> "Rename " + (target ?: "object") + " to " + (name ?: "new name")
         "transform_object" -> "Transform " + (target ?: "object")
         "set_material" -> "Set " + (target ?: "object") + " material to " + (preset ?: "palette")
+        "set_material_color" -> "Set custom material color on " + (target ?: "object")
         "set_visibility" -> "Set " + (target ?: "object") + " visibility"
         "set_modifier" -> "Set " + (modifier ?: "modifier") + " on " + (target ?: "object")
         "apply_animation" -> "Apply " + (animation ?: "animation") + " to " + (target ?: "object")
         "set_transform_keyframe" -> "Keyframe " + (target ?: "object") + " at frame " + (frame ?: 0)
+        "set_camera_keyframe" -> "Keyframe camera at frame " + (frame ?: 0)
+        "configure_animation_clip" -> "Configure timeline clip " + (clipId ?: "active")
         "delete_object" -> "Delete " + (target ?: "object")
         "build_film" -> "Build film: " + (title ?: "untitled") + " (" + shots.size + " shots)"
         else -> "Unsupported native tool: " + tool
@@ -69,15 +83,18 @@ object NativeToolCatalog {
     fun describeForModel(): String = buildString {
         appendLine("NATIVE TOOLS IMPLEMENTED IN RENDERPLUS:")
         appendLine("create_primitive(arguments: primitive, name?, x?, y?, z?, rotationX?, rotationY?, rotationZ?, scale?, scaleX?, scaleY?, scaleZ?, material?). primitive=" + PrimitiveType.values().joinToString { it.name } + "; material=" + SceneMaterialPreset.values().joinToString { it.name } + ". Creates one editable native object. Set operation ref for later targeting.")
-        appendLine("add_resource_kit(arguments: preset). preset=" + SceneResourcePreset.values().joinToString { it.name } + ". Creates editable blockout objects.")
+        appendLine("add_resource_kit(arguments: preset). preset=" + SceneResourcePreset.values().joinToString { it.name } + ". Creates editable blockout objects. Known components: PSX_LAB=[Lab Floor, Lab Back Wall, Lab Left Wall, Lab Right Wall, Main Console, Console Screen, Side Console, Server Rack A, Server Rack B, Server Rack C, Reactor Base, Reactor Core, Reactor Cap, Ceiling Pipe A, Ceiling Pipe B]; PSX_ROOM=[Floor, Back Wall, Left Wall, Right Wall, Table Top, Table Leg A, Table Leg B, Lamp]; PSX_CORRIDOR=[Corridor Floor, Left Corridor Wall, Right Corridor Wall, End Wall, Ceiling Beam A, Ceiling Beam B, Pipe A, Pipe B]; PSX_FOREST=[Clearing Ground, Tree Trunk A, Tree Crown A, Tree Trunk B, Tree Crown B, Tree Trunk C, Tree Crown C, Stone A, Stone B]; PSX_CRYPT=[Crypt Floor, Crypt Back Wall, Crypt Side Wall A, Crypt Side Wall B, Crypt Pillar A, Crypt Pillar B, Crypt Pillar C, Crypt Pillar D, Sarcophagus Base, Sarcophagus Lid, Crypt Altar, Candle A, Candle B]; PSX_STREET=[Street Road, Left Sidewalk, Right Sidewalk, Left Building, Right Building, Left Shop Sign, Right Shop Sign, Street Lamp A, Street Lamp B, Car Body, Car Cabin, Car Wheel A, Car Wheel B, Car Wheel C, Car Wheel D]. Set ref on the action and target a part as ref/Exact Object Name, for example lab/Reactor Core.")
         appendLine("duplicate_object(arguments: target).")
         appendLine("rename_object(arguments: target, name).")
         appendLine("transform_object(arguments: target, x?, y?, z?, rotationX?, rotationY?, rotationZ?, scale?, scaleX?, scaleY?, scaleZ?).")
         appendLine("set_material(arguments: target, preset). preset=" + SceneMaterialPreset.values().joinToString { it.name } + ".")
+        appendLine("set_material_color(arguments: target, color). Sets an editable hex base color (#RRGGBB) used by the current viewport material tint.")
         appendLine("set_visibility(arguments: target, visible).")
         appendLine("set_modifier(arguments: target, modifier, enabled?). modifier=" + SceneModifierType.values().joinToString { it.name } + ". ARRAY_X is the fixed three-copy array.")
         appendLine("apply_animation(arguments: target, animation, clipId?). animation=" + AnimationPreset.values().joinToString { it.name } + ". Applies an implemented editable transform preset.")
         appendLine("set_transform_keyframe(arguments: target, clipId?, frame, x?, y?, z?, rotationX?, rotationY?, rotationZ?, scale?, scaleX?, scaleY?, scaleZ?, interpolation?). Writes one actual editable transform keyframe. interpolation=LINEAR,EASE_IN_OUT,CONSTANT. Use multiple frames for custom whole-object animation.")
+        appendLine("set_camera_keyframe(arguments: clipId?, frame, yaw?, pitch?, distance?, targetX?, targetY?, targetZ?, interpolation?). Writes an actual editable preview-camera keyframe.")
+        appendLine("configure_animation_clip(arguments: clipId?, fps?, startFrame?, endFrame?, loop?). Sets the real timeline frame range, playback speed and looping.")
         appendLine("delete_object(arguments: target). Removes an editable object and cleans its animation/storyboard references.")
         appendLine("build_film(arguments: title, logline, shots). shots=3..8; each shot has title, description, durationSeconds 3..12, environment, palette, animation, cameraMove. environment=" + SceneResourcePreset.values().joinToString { it.name } + "; palette=" + SceneMaterialPreset.values().joinToString { it.name } + "; animation=" + AnimationPreset.values().joinToString { it.name } + "; cameraMove=" + CameraMovePreset.values().joinToString { it.name } + ".")
         appendLine("All actions operate on the current Renderplus scene. target can be an object ID/name from the scene inventory or a ref alias created earlier. Never invent tools or claim unsupported features.")
@@ -99,8 +116,10 @@ object AiNativeCreator {
             Establish the environment first, then focal objects, then transforms/materials/modifiers/animation. Space objects so they do not overlap.
             Use build_film for short films (3 to 8 shots). Use create_primitive and add_resource_kit for scenes and assets.
             Use operation ref aliases on created objects before targeting them in later operations.
-            For custom motion, use set_transform_keyframe several times on the same target and clip with increasing frames.
-            A build_film operation must be the only operation in its plan; it creates its own kits, placeholders and camera/object tracks.
+            For custom object motion, use set_transform_keyframe several times on the same target and clip with increasing frames.
+            For custom camera motion, use set_camera_keyframe several times with increasing frames.
+            For ordinary animation requests (not short films), create an environment or scene objects first, animate multiple meaningful props with editable keyframes, and include camera keyframes when the user asks for camera movement.
+            Use build_film only when the user explicitly asks for a short film, movie, screenplay sequence or storyboard. A build_film operation must be the only operation in its plan; it creates its own kits, placeholders and camera/object tracks.
             Never return more than 24 operations.
             Return strict JSON only:
             {
@@ -188,6 +207,7 @@ object AiNativeCreator {
             .put("availableResourceKits", JSONArray(SceneResourcePreset.values().map { it.name }))
             .put("availableModifiers", JSONArray(SceneModifierType.values().map { it.name }))
             .put("availableAnimations", JSONArray(AnimationPreset.values().map { it.name }))
+            .put("availableAnimationSettings", JSONObject().put("fpsRange", "1..120").put("interpolation", JSONArray(listOf("LINEAR", "EASE_IN_OUT", "CONSTANT"))))
     }
 
     private fun parsePlan(content: String): NativeCreationPlan {
@@ -222,6 +242,7 @@ object AiNativeCreator {
                     target = args.stringOrNull("target"),
                     primitive = args.stringOrNull("primitive"),
                     preset = args.stringOrNull("preset") ?: args.stringOrNull("material"),
+                    color = args.stringOrNull("color"),
                     modifier = args.stringOrNull("modifier"),
                     animation = args.stringOrNull("animation"),
                     name = args.stringOrNull("name"),
@@ -233,6 +254,16 @@ object AiNativeCreator {
                     clipId = args.stringOrNull("clipId"),
                     frame = args.intOrNull("frame"),
                     interpolation = args.stringOrNull("interpolation"),
+                    yaw = args.floatOrNull("yaw"),
+                    pitch = args.floatOrNull("pitch"),
+                    distance = args.floatOrNull("distance"),
+                    cameraTargetX = args.floatOrNull("targetX"),
+                    cameraTargetY = args.floatOrNull("targetY"),
+                    cameraTargetZ = args.floatOrNull("targetZ"),
+                    fps = args.intOrNull("fps"),
+                    startFrame = args.intOrNull("startFrame"),
+                    endFrame = args.intOrNull("endFrame"),
+                    loop = args.booleanOrNull("loop"),
                     title = args.stringOrNull("title"),
                     logline = args.stringOrNull("logline"),
                     shots = shots
@@ -306,9 +337,12 @@ object NativeToolExecutor {
                         val preset = enumValue<SceneResourcePreset>(action.preset, "resource kit")
                         val before = working.objects.map { it.id }.toSet()
                         working = working.addResourcePreset(preset)
-                        val created = working.objects.firstOrNull { it.id !in before }
-                        if (created != null && selectedId == null) selectedId = created.id
-                        if (created != null) action.reference?.let { aliases[it] = created.id }
+                        val created = working.objects.filter { it.id !in before }
+                        if (created.isNotEmpty() && selectedId == null) selectedId = created.first().id
+                        action.reference?.takeIf { it.isNotBlank() }?.let { alias ->
+                            created.forEach { part -> aliases["$alias/${part.name}"] = part.id }
+                            created.firstOrNull()?.let { aliases[alias] = it.id }
+                        }
                     }
                     "duplicate_object" -> {
                         val targetId = resolveTarget(action.target, working, aliases)
@@ -334,6 +368,13 @@ object NativeToolExecutor {
                         val id = resolveTarget(action.target, working, aliases)
                         val material = enumValue<SceneMaterialPreset>(action.preset, "material")
                         working = working.updateObject(id) { it.copy(materialColor = material.hex) }
+                        selectedId = id
+                    }
+                    "set_material_color" -> {
+                        val id = resolveTarget(action.target, working, aliases)
+                        val color = action.color?.trim()?.uppercase().orEmpty()
+                        require(color.matches(Regex("^#[0-9A-F]{6}$"))) { "Color must be a six-digit hex value such as #A83B45." }
+                        working = working.updateObject(id) { it.copy(materialColor = color) }
                         selectedId = id
                     }
                     "set_visibility" -> {
@@ -384,6 +425,61 @@ object NativeToolExecutor {
                         })
                         activeClipId = resolvedClip
                         selectedId = id
+                    }
+                    "set_camera_keyframe" -> {
+                        val requestedFrame = action.frame ?: error("The frame argument is required.")
+                        var id = action.clipId?.takeIf { target -> working.animations.any { it.id == target } }
+                            ?: activeClipId?.takeIf { target -> working.animations.any { it.id == target } }
+                        if (id == null) {
+                            working = working.addAnimationClip()
+                            id = working.animations.lastOrNull()?.id
+                        }
+                        val resolvedId = id ?: error("No animation clip is available.")
+                        val clip = working.animations.first { it.id == resolvedId }
+                        val frame = requestedFrame.coerceIn(clip.startFrame, clip.endFrame)
+                        val current = clip.sampleCamera(frame) ?: CameraState()
+                        val key = CameraKeyframe(
+                            frame = frame,
+                            interpolation = enumValue<KeyframeInterpolation>(action.interpolation ?: "EASE_IN_OUT", "camera interpolation"),
+                            state = current.copy(
+                                yaw = action.yaw?.coerceIn(-720f, 720f) ?: current.yaw,
+                                pitch = action.pitch?.coerceIn(-80f, 80f) ?: current.pitch,
+                                distance = action.distance?.coerceIn(2.5f, 60f) ?: current.distance,
+                                targetX = action.cameraTargetX?.coerceIn(-50f, 50f) ?: current.targetX,
+                                targetY = action.cameraTargetY?.coerceIn(-50f, 50f) ?: current.targetY,
+                                targetZ = action.cameraTargetZ?.coerceIn(-50f, 50f) ?: current.targetZ
+                            )
+                        )
+                        working = working.copy(animations = working.animations.map { currentClip ->
+                            if (currentClip.id != resolvedId) currentClip else currentClip.copy(
+                                cameraKeyframes = (currentClip.cameraKeyframes.filterNot { it.frame == frame } + key)
+                                    .sortedBy { it.frame }
+                            )
+                        })
+                        activeClipId = resolvedId
+                    }
+                    "configure_animation_clip" -> {
+                        var id = action.clipId?.takeIf { target -> working.animations.any { it.id == target } }
+                            ?: activeClipId?.takeIf { target -> working.animations.any { it.id == target } }
+                            ?: working.animations.firstOrNull()?.id
+                        if (id == null) {
+                            working = working.addAnimationClip()
+                            id = working.animations.lastOrNull()?.id
+                        }
+                        val resolvedId = id ?: error("No animation clip is available.")
+                        working = working.copy(animations = working.animations.map { clip ->
+                            if (clip.id != resolvedId) clip else {
+                                val start = (action.startFrame ?: clip.startFrame).coerceIn(0, 100_000)
+                                val end = (action.endFrame ?: clip.endFrame).coerceIn(start + 1, 100_001)
+                                clip.copy(
+                                    startFrame = start,
+                                    endFrame = end,
+                                    framesPerSecond = (action.fps ?: clip.framesPerSecond).coerceIn(1, 120),
+                                    loop = action.loop ?: clip.loop
+                                )
+                            }
+                        })
+                        activeClipId = resolvedId
                     }
                     "delete_object" -> {
                         val id = resolveTarget(action.target, working, aliases)

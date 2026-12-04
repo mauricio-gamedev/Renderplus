@@ -7,7 +7,10 @@ enum class PrimitiveType(val displayName: String) {
     PLANE("Plane"),
     CONE("Cone"),
     TORUS("Torus"),
-    ICOSPHERE("Icosphere")
+    ICOSPHERE("Icosphere"),
+    PYRAMID("Pyramid"),
+    OCTAHEDRON("Octahedron"),
+    CAPSULE("Capsule")
 }
 
 enum class SceneMaterialPreset(val title: String, val hex: String) {

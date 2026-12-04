@@ -220,4 +220,166 @@ class NativeToolAgentTest {
         assertEquals(1, result.appliedActions)
     }
 
+    @Test
+    fun environmentKitAliasCanAnimateAnExactCreatedPart() {
+        val result = NativeToolExecutor.execute(
+            SceneDocument.empty(),
+            NativeCreationPlan(
+                title = "Animated abandoned laboratory",
+                message = "Build an abandoned laboratory and animate its reactor.",
+                operations = listOf(
+                    NativeToolAction(tool = "add_resource_kit", preset = "PSX_LAB", reference = "lab"),
+                    NativeToolAction(
+                        tool = "set_transform_keyframe",
+                        target = "lab/Reactor Core",
+                        clipId = "take-01",
+                        frame = 0,
+                        y = 0.6f,
+                        interpolation = "LINEAR"
+                    ),
+                    NativeToolAction(
+                        tool = "set_transform_keyframe",
+                        target = "lab/Reactor Core",
+                        clipId = "take-01",
+                        frame = 48,
+                        y = 1.3f,
+                        interpolation = "LINEAR"
+                    )
+                )
+            ),
+            "take-01"
+        )
+
+        val reactor = result.document.objects.single { it.name == "Reactor Core" }
+        val clip = result.document.animations.single { it.id == "take-01" }
+
+        assertEquals(3, result.appliedActions)
+        assertEquals(2, clip.keyframes.count { it.objectId == reactor.id })
+        assertEquals(0.95f, clip.sample(reactor, 24).y, 0.001f)
+    }
+
+    @Test
+    fun cameraKeyframesAndClipSettingsAreNativeEditableTracks() {
+        val result = NativeToolExecutor.execute(
+            SceneDocument.starter(),
+            NativeCreationPlan(
+                title = "Camera move",
+                message = "Animate the camera and configure the timeline.",
+                operations = listOf(
+                    NativeToolAction(
+                        tool = "configure_animation_clip",
+                        clipId = "take-01",
+                        fps = 30,
+                        startFrame = 0,
+                        endFrame = 60,
+                        loop = false
+                    ),
+                    NativeToolAction(
+                        tool = "set_camera_keyframe",
+                        clipId = "take-01",
+                        frame = 0,
+                        yaw = 0f,
+                        pitch = 10f,
+                        distance = 12f,
+                        interpolation = "LINEAR"
+                    ),
+                    NativeToolAction(
+                        tool = "set_camera_keyframe",
+                        clipId = "take-01",
+                        frame = 60,
+                        yaw = 90f,
+                        pitch = 25f,
+                        distance = 7f,
+                        targetX = 1.5f,
+                        interpolation = "LINEAR"
+                    )
+                )
+            ),
+            "take-01"
+        )
+
+        val clip = result.document.animations.single { it.id == "take-01" }
+        val middle = clip.sampleCamera(30)!!
+
+        assertEquals(3, result.appliedActions)
+        assertEquals(30, clip.framesPerSecond)
+        assertEquals(60, clip.endFrame)
+        assertFalse(clip.loop)
+        assertEquals(2, clip.cameraKeyframes.size)
+        assertEquals(45f, middle.yaw, 0.001f)
+        assertEquals(17.5f, middle.pitch, 0.001f)
+        assertEquals(9.5f, middle.distance, 0.001f)
+        assertEquals(0.75f, middle.targetX, 0.001f)
+    }
+
+    @Test
+    fun allNativeMeshPrimitivesCanBeCreatedForAiPlans() {
+        PrimitiveType.values().forEach { primitive ->
+            val result = NativeToolExecutor.execute(
+                SceneDocument.empty(),
+                NativeCreationPlan(
+                    title = primitive.displayName,
+                    message = "Create editable native mesh.",
+                    operations = listOf(
+                        NativeToolAction(
+                            tool = "create_primitive",
+                            primitive = primitive.name,
+                            name = "AI ${primitive.displayName}"
+                        )
+                    )
+                ),
+                null
+            )
+
+            assertEquals(1, result.appliedActions)
+            assertEquals(primitive, result.document.objects.single().primitive)
+        }
+    }
+
+    @Test
+    fun customMaterialHexColorIsValidatedAndAppliedToRealObject() {
+        val source = SceneDocument.starter()
+        val objectId = source.objects.single().id
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Rust material",
+                message = "Apply a custom rust base color.",
+                operations = listOf(
+                    NativeToolAction(
+                        tool = "set_material_color",
+                        target = objectId,
+                        color = "#A83B45"
+                    )
+                )
+            ),
+            "take-01"
+        )
+
+        assertEquals(1, result.appliedActions)
+        assertEquals("#A83B45", result.document.objects.single().materialColor)
+        assertFalse(result.report.contains("Rejected"))
+    }
+
+    @Test
+    fun invalidCustomMaterialColorIsRejectedWithoutChangingScene() {
+        val source = SceneDocument.starter()
+        val objectId = source.objects.single().id
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Invalid material",
+                message = "Invalid short color.",
+                operations = listOf(
+                    NativeToolAction(tool = "set_material_color", target = objectId, color = "red")
+                )
+            ),
+            "take-01"
+        )
+
+        assertEquals(0, result.appliedActions)
+        assertEquals("#FFFFFF", result.document.objects.single().materialColor)
+        assertTrue(result.report.contains("six-digit hex"))
+    }
+
 }
