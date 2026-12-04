@@ -38,7 +38,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - A successful CI build still requires install and interaction testing on a physical Android device.
 
 ## Exact next steps
-1. Run GitHub Actions for the 0.5.0 commit and fix compile, test, APK assembly, or artifact issues.
+1. Initial 0.5.0 CI run 47255788587 failed during Kotlin compilation because RenderplusStudioScreen did not import the addResourcePreset extension. The import is corrected in the follow-up commit. Unit tests and APK assembly were skipped on the failed run; rerun CI and verify both before distributing the APK.
 2. Test playback, scrubbing, keyframe add/remove, presets, save/reload, Quick Build kits, and UI scale on a physical landscape phone.
 3. Tune actual device density, typography, dock widths, timeline height, and safe insets from screenshots.
 4. Add per-object materials and PSX renderer controls (fog, vertex wobble, low internal resolution, nearest filtering).

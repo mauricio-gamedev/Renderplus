@@ -62,6 +62,7 @@ import io.astromg01.renderplus.scene.SceneDocument
 import io.astromg01.renderplus.scene.SceneObject
 import io.astromg01.renderplus.scene.SceneRepository
 import io.astromg01.renderplus.scene.SceneResourcePreset
+import io.astromg01.renderplus.scene.addResourcePreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
