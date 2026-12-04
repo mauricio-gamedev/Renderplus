@@ -14,17 +14,17 @@ android {
         applicationId = "io.astromg01.renderplus"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 10
+        versionName = "0.10.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "Renderplus"
     }
 
     buildTypes {
         getByName("debug") {
-            applicationIdSuffix = ".preview09"
+            applicationIdSuffix = ".preview10"
             versionNameSuffix = "-preview"
-            manifestPlaceholders["appLabel"] = "Renderplus Preview 0.9"
+            manifestPlaceholders["appLabel"] = "Renderplus Preview 0.10"
         }
     }
 

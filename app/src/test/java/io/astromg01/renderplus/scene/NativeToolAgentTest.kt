@@ -382,4 +382,249 @@ class NativeToolAgentTest {
         assertTrue(result.report.contains("six-digit hex"))
     }
 
+    @Test
+    fun nativeMaterialToolAssignsProceduralTextureShaderAndSurfaceResponse() {
+        val source = SceneDocument.starter()
+        val objectId = source.objects.single().id
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Weathered reactor",
+                message = "Use an aged industrial material.",
+                operations = listOf(
+                    NativeToolAction(
+                        tool = "configure_material",
+                        target = objectId,
+                        color = "#647B79",
+                        texturePreset = "RUST",
+                        textureScale = 7.5f,
+                        textureStrength = 0.82f,
+                        shaderPreset = "TOON",
+                        roughness = 0.94f,
+                        metallic = 0.72f,
+                        emissionColor = "#ECA55C",
+                        emissionStrength = 0.15f
+                    )
+                )
+            ),
+            "take-01"
+        )
+
+        val material = result.document.objects.single()
+        assertEquals(1, result.appliedActions)
+        assertEquals("#647B79", material.materialColor)
+        assertEquals(SceneTexturePreset.RUST, material.texturePreset)
+        assertEquals(7.5f, material.textureScale, 0.001f)
+        assertEquals(0.82f, material.textureStrength, 0.001f)
+        assertEquals(SceneShaderPreset.TOON, material.shaderPreset)
+        assertEquals(0.94f, material.roughness, 0.001f)
+        assertEquals(0.72f, material.metallic, 0.001f)
+        assertEquals("#ECA55C", material.emissionColor)
+        assertEquals(0.15f, material.emissionStrength, 0.001f)
+    }
+
+    @Test
+    fun nativeLightToolsCreateUpdateAndRemoveSceneLights() {
+        val source = SceneDocument.empty().copy(lights = emptyList())
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Abandoned room lighting",
+                message = "Add a red spotlight and warm fill.",
+                operations = listOf(
+                    NativeToolAction(
+                        tool = "add_light",
+                        reference = "redSpot",
+                        lightType = "SPOT",
+                        name = "Red Warning Spot",
+                        x = 2f,
+                        y = 4f,
+                        z = -1f,
+                        directionX = -0.4f,
+                        directionY = -1f,
+                        directionZ = 0f,
+                        color = "#FF3348",
+                        intensity = 3.5f,
+                        range = 16f,
+                        innerConeDegrees = 18f,
+                        outerConeDegrees = 35f
+                    ),
+                    NativeToolAction(
+                        tool = "update_light",
+                        target = "redSpot",
+                        intensity = 5f,
+                        enabled = true
+                    ),
+                    NativeToolAction(
+                        tool = "configure_render_settings",
+                        ambientColor = "#65718A",
+                        ambientStrength = 0.18f,
+                        fogEnabled = true,
+                        fogColor = "#283040",
+                        fogDensity = 0.045f,
+                        vertexWobbleValue = 0.035f
+                    )
+                )
+            ),
+            null
+        )
+
+        val spotlight = result.document.lights.single()
+        assertEquals(3, result.appliedActions)
+        assertEquals(SceneLightType.SPOT, spotlight.type)
+        assertEquals("#FF3348", spotlight.color)
+        assertEquals(5f, spotlight.intensity, 0.001f)
+        assertEquals(16f, spotlight.range, 0.001f)
+        assertTrue(result.document.renderSettings.fogEnabled)
+        assertEquals("#283040", result.document.renderSettings.fogColor)
+        assertEquals(0.045f, result.document.renderSettings.fogDensity, 0.001f)
+        assertEquals(0.035f, result.document.renderSettings.vertexWobble, 0.001f)
+
+        val deleted = NativeToolExecutor.execute(
+            result.document,
+            NativeCreationPlan(
+                title = "Remove spotlight",
+                message = "",
+                operations = listOf(NativeToolAction(tool = "delete_light", target = "redSpot"))
+            ),
+            null
+        )
+        assertTrue(deleted.document.lights.isEmpty())
+    }
+
+    @Test
+    fun unsupportedMaterialColorCannotCorruptAnExistingSurface() {
+        val source = SceneDocument.starter()
+        val objectId = source.objects.single().id
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Invalid surface",
+                message = "",
+                operations = listOf(
+                    NativeToolAction(
+                        tool = "configure_material",
+                        target = objectId,
+                        color = "ultraviolet",
+                        texturePreset = "BRICK"
+                    )
+                )
+            ),
+            null
+        )
+
+        assertEquals(0, result.appliedActions)
+        assertEquals(SceneTexturePreset.NONE, result.document.objects.single().texturePreset)
+        assertTrue(result.report.contains("Material color must be #RRGGBB"))
+    }
+
+    @Test
+    fun filmBuildCanContinueWithNativeSurfaceAndLightingOperations() {
+        val result = NativeToolExecutor.execute(
+            SceneDocument.empty().copy(lights = emptyList()),
+            NativeCreationPlan(
+                title = "The Abandoned Signal",
+                message = "Build a short and finish its surfaces and light.",
+                operations = listOf(
+                    NativeToolAction(
+                        tool = "build_film",
+                        title = "The Abandoned Signal",
+                        shots = listOf(
+                            NativeFilmShotSpec(
+                                "Reactor Room",
+                                "A damaged reactor pulses in the dark.",
+                                5,
+                                "PSX_LAB",
+                                "STONE",
+                                "PSX_IDLE",
+                                "PUSH_IN"
+                            ),
+                            NativeFilmShotSpec(
+                                "The Signal",
+                                "A warning signal awakens.",
+                                5,
+                                "PSX_CRYPT",
+                                "CRIMSON",
+                                "HOVER",
+                                "ORBIT_LEFT"
+                            ),
+                            NativeFilmShotSpec(
+                                "Escape",
+                                "The camera retreats from the threat.",
+                                5,
+                                "PSX_STREET",
+                                "VIOLET",
+                                "BOUNCE",
+                                "PULL_OUT"
+                            )
+                        )
+                    ),
+                    NativeToolAction(
+                        tool = "configure_material",
+                        target = "Lab Floor",
+                        texturePreset = "CONCRETE",
+                        shaderPreset = "PSX_DITHER",
+                        roughness = 0.9f
+                    ),
+                    NativeToolAction(
+                        tool = "add_light",
+                        lightType = "SPOT",
+                        name = "Reactor Warning",
+                        color = "#E44C46",
+                        intensity = 4f,
+                        range = 18f
+                    ),
+                    NativeToolAction(
+                        tool = "configure_render_settings",
+                        fogEnabled = true,
+                        fogColor = "#151B2A",
+                        fogDensity = 0.035f
+                    )
+                )
+            ),
+            null
+        )
+
+        val floor = result.document.objects.single { it.name == "Lab Floor" }
+        assertEquals(4, result.appliedActions)
+        assertEquals(SceneTexturePreset.CONCRETE, floor.texturePreset)
+        assertEquals(SceneShaderPreset.PSX_DITHER, floor.shaderPreset)
+        assertEquals(1, result.document.lights.size)
+        assertEquals(SceneLightType.SPOT, result.document.lights.single().type)
+        assertTrue(result.document.renderSettings.fogEnabled)
+        assertTrue(result.document.animations.any { it.cameraKeyframes.isNotEmpty() })
+    }
+
+    @Test
+    fun nativeExecutorRejectsEnablingMoreThanFourPreviewLights() {
+        val fiveLights = (1..5).map { index ->
+            SceneLight(
+                id = "light-" + index,
+                name = "Light " + index,
+                type = SceneLightType.POINT,
+                enabled = index < 5
+            )
+        }
+        val source = SceneDocument.empty().copy(lights = fiveLights)
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Enable fifth light",
+                message = "",
+                operations = listOf(
+                    NativeToolAction(
+                        tool = "update_light",
+                        target = "Light 5",
+                        enabled = true
+                    )
+                )
+            ),
+            null
+        )
+
+        assertEquals(0, result.appliedActions)
+        assertFalse(result.document.lights.single { it.id == "light-5" }.enabled)
+        assertTrue(result.report.contains("up to four enabled"))
+    }
+
 }

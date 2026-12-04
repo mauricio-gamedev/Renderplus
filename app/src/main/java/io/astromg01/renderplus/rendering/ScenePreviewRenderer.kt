@@ -6,6 +6,11 @@ import android.opengl.Matrix
 import io.astromg01.renderplus.scene.PrimitiveType
 import io.astromg01.renderplus.scene.SceneObject
 import io.astromg01.renderplus.scene.CameraState
+import io.astromg01.renderplus.scene.SceneLight
+import io.astromg01.renderplus.scene.SceneLightType
+import io.astromg01.renderplus.scene.SceneRenderSettings
+import io.astromg01.renderplus.scene.SceneShaderPreset
+import io.astromg01.renderplus.scene.SceneTexturePreset
 import io.astromg01.renderplus.scene.renderInstances
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -24,6 +29,12 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
     @Volatile
     private var selectedObjectId: String? = null
+
+    @Volatile
+    private var sceneLights: List<SceneLight> = listOf(SceneLight.starter())
+
+    @Volatile
+    private var renderSettings: SceneRenderSettings = SceneRenderSettings()
 
     @Volatile
     private var cameraYaw = 0f
@@ -53,6 +64,30 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
     private var matrixHandle = 0
     private var selectedHandle = 0
     private var materialTintHandle = 0
+    private var modelMatrixHandle = 0
+    private var normalMatrixHandle = 0
+    private var normalHandle = 0
+    private var uvHandle = 0
+    private var texturePresetHandle = 0
+    private var textureScaleHandle = 0
+    private var textureStrengthHandle = 0
+    private var shaderPresetHandle = 0
+    private var roughnessHandle = 0
+    private var metallicHandle = 0
+    private var emissionColorHandle = 0
+    private var emissionStrengthHandle = 0
+    private var cameraPositionHandle = 0
+    private var ambientColorHandle = 0
+    private var ambientStrengthHandle = 0
+    private var fogEnabledHandle = 0
+    private var fogColorHandle = 0
+    private var fogDensityHandle = 0
+    private var timeHandle = 0
+    private var wobbleHandle = 0
+    private val lightPositionHandles = IntArray(MAX_LIGHTS)
+    private val lightDirectionTypeHandles = IntArray(MAX_LIGHTS)
+    private val lightColorIntensityHandles = IntArray(MAX_LIGHTS)
+    private val lightParamsHandles = IntArray(MAX_LIGHTS)
 
     private val projectionMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -60,9 +95,16 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
     private val modelViewMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
 
-    fun updateScene(objects: List<SceneObject>, selectedId: String?) {
+    fun updateScene(
+        objects: List<SceneObject>,
+        selectedId: String?,
+        lights: List<SceneLight> = listOf(SceneLight.starter()),
+        settings: SceneRenderSettings = SceneRenderSettings()
+    ) {
         sceneObjects = objects.toList()
         selectedObjectId = selectedId
+        sceneLights = lights.toList()
+        renderSettings = settings
     }
 
     fun orbit(deltaX: Float, deltaY: Float) {
@@ -223,9 +265,35 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         colorHandle = GLES20.glGetAttribLocation(program, "aColor")
+        normalHandle = GLES20.glGetAttribLocation(program, "aNormal")
+        uvHandle = GLES20.glGetAttribLocation(program, "aUv")
         matrixHandle = GLES20.glGetUniformLocation(program, "uMvpMatrix")
+        modelMatrixHandle = GLES20.glGetUniformLocation(program, "uModelMatrix")
+        normalMatrixHandle = GLES20.glGetUniformLocation(program, "uNormalMatrix")
         selectedHandle = GLES20.glGetUniformLocation(program, "uSelected")
         materialTintHandle = GLES20.glGetUniformLocation(program, "uMaterialTint")
+        texturePresetHandle = GLES20.glGetUniformLocation(program, "uTexturePreset")
+        textureScaleHandle = GLES20.glGetUniformLocation(program, "uTextureScale")
+        textureStrengthHandle = GLES20.glGetUniformLocation(program, "uTextureStrength")
+        shaderPresetHandle = GLES20.glGetUniformLocation(program, "uShaderPreset")
+        roughnessHandle = GLES20.glGetUniformLocation(program, "uRoughness")
+        metallicHandle = GLES20.glGetUniformLocation(program, "uMetallic")
+        emissionColorHandle = GLES20.glGetUniformLocation(program, "uEmissionColor")
+        emissionStrengthHandle = GLES20.glGetUniformLocation(program, "uEmissionStrength")
+        cameraPositionHandle = GLES20.glGetUniformLocation(program, "uCameraPosition")
+        ambientColorHandle = GLES20.glGetUniformLocation(program, "uAmbientColor")
+        ambientStrengthHandle = GLES20.glGetUniformLocation(program, "uAmbientStrength")
+        fogEnabledHandle = GLES20.glGetUniformLocation(program, "uFogEnabled")
+        fogColorHandle = GLES20.glGetUniformLocation(program, "uFogColor")
+        fogDensityHandle = GLES20.glGetUniformLocation(program, "uFogDensity")
+        timeHandle = GLES20.glGetUniformLocation(program, "uTime")
+        wobbleHandle = GLES20.glGetUniformLocation(program, "uVertexWobble")
+        for (index in 0 until MAX_LIGHTS) {
+            lightPositionHandles[index] = GLES20.glGetUniformLocation(program, "uLightPositionType" + index)
+            lightDirectionTypeHandles[index] = GLES20.glGetUniformLocation(program, "uLightDirection" + index)
+            lightColorIntensityHandles[index] = GLES20.glGetUniformLocation(program, "uLightColorIntensity" + index)
+            lightParamsHandles[index] = GLES20.glGetUniformLocation(program, "uLightParams" + index)
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -261,21 +329,48 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         GLES20.glUseProgram(program)
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glEnableVertexAttribArray(colorHandle)
+        GLES20.glEnableVertexAttribArray(normalHandle)
+        GLES20.glEnableVertexAttribArray(uvHandle)
+
+        val cameraX = cameraTargetX + (sin(yaw) * cos(pitch) * distance).toFloat()
+        val cameraY = cameraTargetY + (sin(pitch) * distance).toFloat()
+        val cameraZ = cameraTargetZ + (cos(yaw) * cos(pitch) * distance).toFloat()
+        GLES20.glUniform3f(cameraPositionHandle, cameraX, cameraY, cameraZ)
+        val ambient = parseMaterialTint(renderSettings.ambientColor)
+        GLES20.glUniform3f(ambientColorHandle, ambient[0], ambient[1], ambient[2])
+        GLES20.glUniform1f(ambientStrengthHandle, renderSettings.ambientStrength.coerceIn(0f, 1f))
+        GLES20.glUniform1f(fogEnabledHandle, if (renderSettings.fogEnabled) 1f else 0f)
+        val fog = parseMaterialTint(renderSettings.fogColor)
+        GLES20.glUniform3f(fogColorHandle, fog[0], fog[1], fog[2])
+        GLES20.glUniform1f(fogDensityHandle, renderSettings.fogDensity.coerceIn(0f, 0.25f))
+        GLES20.glUniform1f(timeHandle, (System.nanoTime() / 1_000_000_000.0).toFloat())
+        GLES20.glUniform1f(wobbleHandle, 0f)
+        bindLights()
 
         gridBuffer.position(0)
-        GLES20.glVertexAttribPointer(
-            positionHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer
-        )
+        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer)
         gridBuffer.position(3)
-        GLES20.glVertexAttribPointer(
-            colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer
-        )
+        GLES20.glVertexAttribPointer(colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer)
+        gridBuffer.position(6)
+        GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer)
+        gridBuffer.position(9)
+        GLES20.glVertexAttribPointer(uvHandle, 2, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer)
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
         GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(modelMatrixHandle, 1, false, modelMatrix, 0)
         GLES20.glUniform1f(selectedHandle, 0f)
         GLES20.glUniform3f(materialTintHandle, 1f, 1f, 1f)
+        GLES20.glUniform1i(texturePresetHandle, 0)
+        GLES20.glUniform1f(textureScaleHandle, 1f)
+        GLES20.glUniform1f(textureStrengthHandle, 0f)
+        GLES20.glUniform1i(shaderPresetHandle, SceneShaderPreset.UNLIT.ordinal)
+        GLES20.glUniform1f(roughnessHandle, 1f)
+        GLES20.glUniform1f(metallicHandle, 0f)
+        GLES20.glUniform3f(emissionColorHandle, 1f, 1f, 1f)
+        GLES20.glUniform1f(emissionStrengthHandle, 0f)
+        GLES20.glUniform1f(wobbleHandle, 0f)
         GLES20.glDrawArrays(GLES20.GL_LINES, 0, gridVertexCount)
 
         sceneObjects.forEach { item ->
@@ -289,6 +384,14 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 buffer.position(3)
                 GLES20.glVertexAttribPointer(
                     colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
+                )
+                buffer.position(6)
+                GLES20.glVertexAttribPointer(
+                    normalHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
+                )
+                buffer.position(9)
+                GLES20.glVertexAttribPointer(
+                    uvHandle, 2, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
                 )
                 buffer.position(0)
 
@@ -309,12 +412,23 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
 
                 GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvpMatrix, 0)
+                GLES20.glUniformMatrix4fv(modelMatrixHandle, 1, false, modelMatrix, 0)
                 GLES20.glUniform1f(
                     selectedHandle,
                     if (item.id == selectedObjectId) 1f else 0f
                 )
                 val tint = parseMaterialTint(item.materialColor)
+                val emission = parseMaterialTint(item.emissionColor)
                 GLES20.glUniform3f(materialTintHandle, tint[0], tint[1], tint[2])
+                GLES20.glUniform1i(texturePresetHandle, item.texturePreset.ordinal)
+                GLES20.glUniform1f(textureScaleHandle, item.textureScale.coerceIn(0.25f, 64f))
+                GLES20.glUniform1f(textureStrengthHandle, item.textureStrength.coerceIn(0f, 1f))
+                GLES20.glUniform1i(shaderPresetHandle, item.shaderPreset.ordinal)
+                GLES20.glUniform1f(roughnessHandle, item.roughness.coerceIn(0.02f, 1f))
+                GLES20.glUniform1f(metallicHandle, item.metallic.coerceIn(0f, 1f))
+                GLES20.glUniform3f(emissionColorHandle, emission[0], emission[1], emission[2])
+                GLES20.glUniform1f(emissionStrengthHandle, item.emissionStrength.coerceIn(0f, 12f))
+                GLES20.glUniform1f(wobbleHandle, maxOf(item.vertexWobble, renderSettings.vertexWobble).coerceIn(0f, 0.25f))
                 GLES20.glDrawArrays(
                     GLES20.GL_TRIANGLES,
                     0,
@@ -325,6 +439,8 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(colorHandle)
+        GLES20.glDisableVertexAttribArray(normalHandle)
+        GLES20.glDisableVertexAttribArray(uvHandle)
     }
 
     private fun createPyramidMesh(): FloatArray {
@@ -444,6 +560,36 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         return builder.build()
     }
 
+    private fun bindLights() {
+        val lights = sceneLights.filter { it.enabled }.take(MAX_LIGHTS)
+        for (index in 0 until MAX_LIGHTS) {
+            val light = lights.getOrNull(index)
+            if (light == null) {
+                GLES20.glUniform4f(lightPositionHandles[index], 0f, 0f, 0f, 0f)
+                GLES20.glUniform4f(lightDirectionTypeHandles[index], 0f, -1f, 0f, 0f)
+                GLES20.glUniform4f(lightColorIntensityHandles[index], 0f, 0f, 0f, 0f)
+                GLES20.glUniform4f(lightParamsHandles[index], 1f, 1f, 0f, 0f)
+            } else {
+                val color = parseMaterialTint(light.color)
+                val type = when (light.type) {
+                    SceneLightType.DIRECTIONAL -> 0f
+                    SceneLightType.POINT -> 1f
+                    SceneLightType.SPOT -> 2f
+                }
+                GLES20.glUniform4f(lightPositionHandles[index], light.x, light.y, light.z, type)
+                GLES20.glUniform4f(lightDirectionTypeHandles[index], light.directionX, light.directionY, light.directionZ, 0f)
+                GLES20.glUniform4f(lightColorIntensityHandles[index], color[0], color[1], color[2], light.intensity.coerceIn(0f, 20f))
+                GLES20.glUniform4f(
+                    lightParamsHandles[index],
+                    light.range.coerceIn(0.5f, 100f),
+                    kotlin.math.cos(Math.toRadians(light.innerConeDegrees.toDouble())).toFloat(),
+                    kotlin.math.cos(Math.toRadians(light.outerConeDegrees.toDouble())).toFloat(),
+                    0f
+                )
+            }
+        }
+    }
+
     private fun parseMaterialTint(hex: String): FloatArray {
         val packed = hex.removePrefix("#").toLongOrNull(16) ?: 0xFFFFFFL
         val value = (packed and 0xFFFFFFL).toInt()
@@ -488,6 +634,11 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
             data.add(color[0])
             data.add(color[1])
             data.add(color[2])
+            data.add(0f)
+            data.add(1f)
+            data.add(0f)
+            data.add(x / 4f)
+            data.add(z / 4f)
         }
 
         fun line(x1: Float, z1: Float, x2: Float, z2: Float, color: FloatArray) {
@@ -645,9 +796,10 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         private val data = ArrayList<Float>()
 
         fun triangle(a: FloatArray, b: FloatArray, c: FloatArray) {
-            vertex(a)
-            vertex(b)
-            vertex(c)
+            val normal = faceNormal(a, b, c)
+            vertex(a, normal, uvFor(a, normal))
+            vertex(b, normal, uvFor(b, normal))
+            vertex(c, normal, uvFor(c, normal))
         }
 
         fun quad(a: FloatArray, b: FloatArray, c: FloatArray, d: FloatArray) {
@@ -655,33 +807,78 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
             triangle(a, c, d)
         }
 
-        private fun vertex(point: FloatArray) {
+        private fun vertex(point: FloatArray, normal: FloatArray, uv: FloatArray) {
             data.add(point[0])
             data.add(point[1])
             data.add(point[2])
             data.add(color[0])
             data.add(color[1])
             data.add(color[2])
+            data.add(normal[0])
+            data.add(normal[1])
+            data.add(normal[2])
+            data.add(uv[0])
+            data.add(uv[1])
+        }
+
+        private fun faceNormal(a: FloatArray, b: FloatArray, c: FloatArray): FloatArray {
+            val abx = b[0] - a[0]; val aby = b[1] - a[1]; val abz = b[2] - a[2]
+            val acx = c[0] - a[0]; val acy = c[1] - a[1]; val acz = c[2] - a[2]
+            val nx = aby * acz - abz * acy
+            val ny = abz * acx - abx * acz
+            val nz = abx * acy - aby * acx
+            val length = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.0001f)
+            return floatArrayOf(nx / length, ny / length, nz / length)
+        }
+
+        private fun uvFor(point: FloatArray, normal: FloatArray): FloatArray {
+            val ax = kotlin.math.abs(normal[0])
+            val ay = kotlin.math.abs(normal[1])
+            val az = kotlin.math.abs(normal[2])
+            return when {
+                ax >= ay && ax >= az -> floatArrayOf((point[2] + 1f) * 0.5f, (point[1] + 1f) * 0.5f)
+                ay >= ax && ay >= az -> floatArrayOf((point[0] + 1f) * 0.5f, (point[2] + 1f) * 0.5f)
+                else -> floatArrayOf((point[0] + 1f) * 0.5f, (point[1] + 1f) * 0.5f)
+            }
         }
 
         fun build(): FloatArray = data.toFloatArray()
     }
 
     companion object {
-        private const val FLOATS_PER_VERTEX = 6
+        private const val FLOATS_PER_VERTEX = 11
         private const val BYTES_PER_FLOAT = 4
+        private const val MAX_LIGHTS = 4
         private const val STRIDE_BYTES = FLOATS_PER_VERTEX * BYTES_PER_FLOAT
 
         private fun point(x: Float, y: Float, z: Float) = floatArrayOf(x, y, z)
 
         private const val VERTEX_SHADER = """
             uniform mat4 uMvpMatrix;
+            uniform mat4 uModelMatrix;
+            uniform float uTime;
+            uniform float uVertexWobble;
+            uniform vec3 uCameraPosition;
             attribute vec3 aPosition;
             attribute vec3 aColor;
+            attribute vec3 aNormal;
+            attribute vec2 aUv;
             varying vec3 vColor;
+            varying vec3 vNormal;
+            varying vec3 vWorldPosition;
+            varying vec2 vUv;
+            varying float vFogDistance;
             void main() {
-                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+                vec3 localPosition = aPosition;
+                localPosition.y += sin((aPosition.x + aPosition.z) * 8.0 + uTime * 3.0)
+                    * uVertexWobble;
+                vec4 worldPosition = uModelMatrix * vec4(localPosition, 1.0);
+                gl_Position = uMvpMatrix * vec4(localPosition, 1.0);
+                vWorldPosition = worldPosition.xyz;
+                vNormal = normalize(mat3(uModelMatrix) * aNormal);
                 vColor = aColor;
+                vUv = aUv;
+                vFogDistance = length(worldPosition.xyz - uCameraPosition);
             }
         """
 
@@ -689,12 +886,168 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
             precision mediump float;
             uniform float uSelected;
             uniform vec3 uMaterialTint;
+            uniform int uTexturePreset;
+            uniform float uTextureScale;
+            uniform float uTextureStrength;
+            uniform int uShaderPreset;
+            uniform float uRoughness;
+            uniform float uMetallic;
+            uniform vec3 uEmissionColor;
+            uniform float uEmissionStrength;
+            uniform vec3 uCameraPosition;
+            uniform vec3 uAmbientColor;
+            uniform float uAmbientStrength;
+            uniform float uFogEnabled;
+            uniform vec3 uFogColor;
+            uniform float uFogDensity;
+            uniform vec4 uLightPositionType0;
+            uniform vec4 uLightPositionType1;
+            uniform vec4 uLightPositionType2;
+            uniform vec4 uLightPositionType3;
+            uniform vec4 uLightDirection0;
+            uniform vec4 uLightDirection1;
+            uniform vec4 uLightDirection2;
+            uniform vec4 uLightDirection3;
+            uniform vec4 uLightColorIntensity0;
+            uniform vec4 uLightColorIntensity1;
+            uniform vec4 uLightColorIntensity2;
+            uniform vec4 uLightColorIntensity3;
+            uniform vec4 uLightParams0;
+            uniform vec4 uLightParams1;
+            uniform vec4 uLightParams2;
+            uniform vec4 uLightParams3;
             varying vec3 vColor;
+            varying vec3 vNormal;
+            varying vec3 vWorldPosition;
+            varying vec2 vUv;
+            varying float vFogDistance;
+
+            float hash21(vec2 p) {
+                p = fract(p * vec2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return fract(p.x * p.y);
+            }
+
+            float valueNoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + vec2(1.0, 0.0));
+                float c = hash21(i + vec2(0.0, 1.0));
+                float d = hash21(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+            }
+
+            vec3 applyTexture(vec3 base, vec2 uv) {
+                vec2 p = uv * uTextureScale;
+                float pattern = 0.5;
+                float mask = 0.0;
+                if (uTexturePreset == 1) {
+                    float checker = mod(floor(p.x) + floor(p.y), 2.0);
+                    pattern = mix(0.20, 0.88, checker);
+                    mask = 1.0;
+                } else if (uTexturePreset == 2) {
+                    vec2 brick = vec2(p.x + mod(floor(p.y), 2.0) * 0.5, p.y);
+                    vec2 cell = fract(brick);
+                    float mortar = step(cell.x, 0.055) + step(cell.y, 0.06);
+                    pattern = mix(0.52, 0.96, hash21(floor(brick)));
+                    mask = clamp(1.0 - mortar, 0.0, 1.0);
+                } else if (uTexturePreset == 3) {
+                    pattern = 0.48 + valueNoise(p * 2.7) * 0.60;
+                    mask = 1.0;
+                } else if (uTexturePreset == 4) {
+                    float fleck = valueNoise(p * 11.0);
+                    pattern = mix(0.24, 1.0, fleck);
+                    mask = smoothstep(0.46, 0.86, fleck);
+                } else if (uTexturePreset == 5) {
+                    float grain = sin(p.y * 34.0 + valueNoise(p * 3.0) * 5.0) * 0.5 + 0.5;
+                    pattern = mix(0.42, 0.98, grain);
+                    mask = 1.0;
+                } else if (uTexturePreset == 6) {
+                    pattern = 0.58 + valueNoise(p * 5.5) * 0.42;
+                    mask = 1.0;
+                } else if (uTexturePreset == 7) {
+                    float dirt = valueNoise(vec2(p.x * 2.0, p.y * 7.0));
+                    pattern = mix(0.22, 0.94, dirt);
+                    mask = 1.0 - smoothstep(0.52, 0.82, dirt);
+                } else if (uTexturePreset == 8) {
+                    float weave = step(0.5, fract(p.x * 9.0)) * step(0.5, fract(p.y * 9.0));
+                    pattern = mix(0.55, 0.94, weave);
+                    mask = 1.0;
+                }
+                float factor = mix(1.0, pattern, uTextureStrength * mask);
+                return base * factor;
+            }
+
+            vec3 lightContribution(
+                vec4 positionType,
+                vec4 direction,
+                vec4 colorIntensity,
+                vec4 params,
+                vec3 normal,
+                vec3 viewDirection,
+                vec3 baseColor
+            ) {
+                if (colorIntensity.w <= 0.0) return vec3(0.0);
+                vec3 lightDirection;
+                float attenuation = 1.0;
+                if (positionType.w < 0.5) {
+                    lightDirection = normalize(-direction.xyz);
+                } else {
+                    vec3 delta = positionType.xyz - vWorldPosition;
+                    float distanceToLight = length(delta);
+                    lightDirection = delta / max(distanceToLight, 0.0001);
+                    attenuation = 1.0 / (1.0 + 0.055 * distanceToLight + 0.018 * distanceToLight * distanceToLight);
+                    attenuation *= 1.0 - smoothstep(params.x * 0.72, params.x, distanceToLight);
+                    if (positionType.w > 1.5) {
+                        float cone = dot(normalize(-lightDirection), normalize(direction.xyz));
+                        attenuation *= smoothstep(params.z, params.y, cone);
+                    }
+                }
+                float diffuse = max(dot(normal, lightDirection), 0.0);
+                vec3 halfVector = normalize(lightDirection + viewDirection);
+                float shininess = mix(96.0, 5.0, clamp(uRoughness, 0.0, 1.0));
+                float specular = pow(max(dot(normal, halfVector), 0.0), shininess);
+                vec3 specularColor = mix(vec3(0.04), baseColor, uMetallic);
+                return (baseColor * diffuse + specularColor * specular * (1.0 - uRoughness * 0.72))
+                    * colorIntensity.rgb * colorIntensity.w * attenuation;
+            }
+
             void main() {
-                vec3 tintedColor = vColor * uMaterialTint;
+                vec3 base = applyTexture(vColor * uMaterialTint, vUv);
+                vec3 normal = normalize(vNormal);
+                vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+                vec3 color = base * uAmbientColor * uAmbientStrength;
+
+                if (uShaderPreset != 1 && uShaderPreset != 3) {
+                    color += lightContribution(uLightPositionType0, uLightDirection0, uLightColorIntensity0, uLightParams0, normal, viewDirection, base);
+                    color += lightContribution(uLightPositionType1, uLightDirection1, uLightColorIntensity1, uLightParams1, normal, viewDirection, base);
+                    color += lightContribution(uLightPositionType2, uLightDirection2, uLightColorIntensity2, uLightParams2, normal, viewDirection, base);
+                    color += lightContribution(uLightPositionType3, uLightDirection3, uLightColorIntensity3, uLightParams3, normal, viewDirection, base);
+                }
+                if (uShaderPreset == 1) {
+                    color = base;
+                } else if (uShaderPreset == 2) {
+                    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+                    float band = luminance < 0.28 ? 0.38 : (luminance < 0.68 ? 0.72 : 1.12);
+                    color = base * band;
+                } else if (uShaderPreset == 3) {
+                    color = base;
+                } else if (uShaderPreset == 4) {
+                    vec2 pixel = mod(floor(gl_FragCoord.xy), 2.0);
+                    float threshold = (pixel.x + pixel.y * 2.0) * 0.22;
+                    color = floor(clamp(color + threshold / 4.0, 0.0, 1.0) * 5.0) / 5.0;
+                } else if (uShaderPreset == 5) {
+                    float rim = pow(1.0 - max(dot(normal, viewDirection), 0.0), 2.5);
+                    color += rim * vec3(0.34, 0.48, 0.95);
+                }
+                color += uEmissionColor * uEmissionStrength;
                 vec3 highlight = vec3(1.0, 0.78, 0.38);
-                vec3 color = mix(tintedColor, highlight, uSelected * 0.30);
-                gl_FragColor = vec4(color, 1.0);
+                color = mix(color, highlight, uSelected * 0.30);
+                float fogAmount = uFogEnabled * (1.0 - exp(-vFogDistance * uFogDensity));
+                color = mix(color, uFogColor, clamp(fogAmount, 0.0, 1.0));
+                gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
             }
         """
     }

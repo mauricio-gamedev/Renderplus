@@ -23,6 +23,28 @@ data class NativeToolAction(
     val primitive: String? = null,
     val preset: String? = null,
     val color: String? = null,
+    val texturePreset: String? = null,
+    val textureScale: Float? = null,
+    val textureStrength: Float? = null,
+    val shaderPreset: String? = null,
+    val roughness: Float? = null,
+    val metallic: Float? = null,
+    val emissionColor: String? = null,
+    val emissionStrength: Float? = null,
+    val lightType: String? = null,
+    val directionX: Float? = null,
+    val directionY: Float? = null,
+    val directionZ: Float? = null,
+    val intensity: Float? = null,
+    val range: Float? = null,
+    val innerConeDegrees: Float? = null,
+    val outerConeDegrees: Float? = null,
+    val ambientColor: String? = null,
+    val ambientStrength: Float? = null,
+    val fogEnabled: Boolean? = null,
+    val fogColor: String? = null,
+    val fogDensity: Float? = null,
+    val vertexWobbleValue: Float? = null,
     val modifier: String? = null,
     val animation: String? = null,
     val name: String? = null,
@@ -56,6 +78,11 @@ data class NativeToolAction(
         "transform_object" -> "Transform " + (target ?: "object")
         "set_material" -> "Set " + (target ?: "object") + " material to " + (preset ?: "palette")
         "set_material_color" -> "Set custom material color on " + (target ?: "object")
+        "configure_material" -> "Configure procedural texture and shader material on " + (target ?: "object")
+        "add_light" -> "Add " + (lightType ?: "scene") + " light: " + (name ?: "Light")
+        "update_light" -> "Update light " + (target ?: "light")
+        "delete_light" -> "Delete light " + (target ?: "light")
+        "configure_render_settings" -> "Configure ambient light, fog and PSX vertex wobble"
         "set_visibility" -> "Set " + (target ?: "object") + " visibility"
         "set_modifier" -> "Set " + (modifier ?: "modifier") + " on " + (target ?: "object")
         "apply_animation" -> "Apply " + (animation ?: "animation") + " to " + (target ?: "object")
@@ -88,7 +115,12 @@ object NativeToolCatalog {
         appendLine("rename_object(arguments: target, name).")
         appendLine("transform_object(arguments: target, x?, y?, z?, rotationX?, rotationY?, rotationZ?, scale?, scaleX?, scaleY?, scaleZ?).")
         appendLine("set_material(arguments: target, preset). preset=" + SceneMaterialPreset.values().joinToString { it.name } + ".")
-        appendLine("set_material_color(arguments: target, color). Sets an editable hex base color (#RRGGBB) used by the current viewport material tint.")
+        appendLine("set_material_color(arguments: target, color). Sets an editable hex base color (#RRGGBB).")
+        appendLine("configure_material(arguments: target, color?, texturePreset?, textureScale?, textureStrength?, shaderPreset?, roughness?, metallic?, emissionColor?, emissionStrength?, vertexWobble?). texturePreset=" + SceneTexturePreset.values().joinToString { it.name } + "; shaderPreset=" + SceneShaderPreset.values().joinToString { it.name } + ". Adds procedural UV-based surface patterns, built-in GLSL lighting styles, specular response and emission.")
+        appendLine("add_light(arguments: type, name?, x?, y?, z?, directionX?, directionY?, directionZ?, color?, intensity?, range?, innerConeDegrees?, outerConeDegrees?, enabled?). type=" + SceneLightType.values().joinToString { it.name } + ". Creates a real scene light used by the OpenGL per-fragment lighting pipeline. Preview supports up to four enabled lights at once.")
+        appendLine("update_light(arguments: target, type?, x?, y?, z?, directionX?, directionY?, directionZ?, color?, intensity?, range?, innerConeDegrees?, outerConeDegrees?, enabled?).")
+        appendLine("delete_light(arguments: target).")
+        appendLine("configure_render_settings(arguments: ambientColor?, ambientStrength?, fogEnabled?, fogColor?, fogDensity?, vertexWobble?). Configures scene ambient light, distance fog and PSX vertex-wobble preview effect.")
         appendLine("set_visibility(arguments: target, visible).")
         appendLine("set_modifier(arguments: target, modifier, enabled?). modifier=" + SceneModifierType.values().joinToString { it.name } + ". ARRAY_X is the fixed three-copy array.")
         appendLine("apply_animation(arguments: target, animation, clipId?). animation=" + AnimationPreset.values().joinToString { it.name } + ". Applies an implemented editable transform preset.")
@@ -112,14 +144,15 @@ object AiNativeCreator {
             You do not write code, scripts, shaders, or project files. You operate only the real native tools listed below.
             Return a plan containing valid tool operations. Renderplus validates every operation and executes it with its own editor systems.
             Never claim a resource exists unless it appears in the tool catalog. Never silently substitute an unsupported feature.
-            If a request needs unavailable features such as bone rigging, skeletal animation, sculpting, UV editing, light objects, physics, audio or final video export, state the limitation and build only supported parts.
+            If a request needs unavailable features such as bone rigging, skeletal animation, mesh sculpting/topology editing, manual UV editing, imported image textures, material node graphs, shadow maps, physics, audio or final video export, state the limitation and build only supported parts. Directional, point and spot lights, procedural textures and built-in shader modes are available native tools.
             Establish the environment first, then focal objects, then transforms/materials/modifiers/animation. Space objects so they do not overlap.
             Use build_film for short films (3 to 8 shots). Use create_primitive and add_resource_kit for scenes and assets.
             Use operation ref aliases on created objects before targeting them in later operations.
             For custom object motion, use set_transform_keyframe several times on the same target and clip with increasing frames.
             For custom camera motion, use set_camera_keyframe several times with increasing frames.
+            For atmospheric scenes, configure coherent procedural materials on focal surfaces and add directional, point or spot lights as appropriate. Use restrained distance fog when it fits the request. Procedural textures are not imported image textures; never claim image painting, authored UV unwrapping or full material-node graphs.
             For ordinary animation requests (not short films), create an environment or scene objects first, animate multiple meaningful props with editable keyframes, and include camera keyframes when the user asks for camera movement.
-            Use build_film only when the user explicitly asks for a short film, movie, screenplay sequence or storyboard. A build_film operation must be the only operation in its plan; it creates its own kits, placeholders and camera/object tracks.
+            Use build_film only when the user explicitly asks for a short film, movie, screenplay sequence or storyboard. A build_film operation must come first; after it creates the shot blockouts, continue with configure_material actions for focal objects, add_light/update_light, configure_render_settings, and additional object/camera keyframes. Do not stop at untextured blockouts when the user requests a polished short.
             Never return more than 24 operations.
             Return strict JSON only:
             {
@@ -192,7 +225,22 @@ object AiNativeCreator {
                 .put("rotation", JSONArray().put(item.rotationX).put(item.rotationY).put(item.rotationZ))
                 .put("scale", JSONArray().put(item.scale).put(item.scaleX).put(item.scaleY).put(item.scaleZ))
                 .put("material", item.materialColor)
+                .put("texturePreset", item.texturePreset.name)
+                .put("shaderPreset", item.shaderPreset.name)
+                .put("roughness", item.roughness)
+                .put("metallic", item.metallic)
                 .put("modifiers", JSONArray(item.modifiers.map { it.type.name })))
+        }
+        val lights = JSONArray()
+        scene.lights.take(12).forEach { light ->
+            lights.put(JSONObject()
+                .put("id", light.id)
+                .put("name", light.name)
+                .put("type", light.type.name)
+                .put("position", JSONArray().put(light.x).put(light.y).put(light.z))
+                .put("color", light.color)
+                .put("intensity", light.intensity)
+                .put("enabled", light.enabled))
         }
         val clips = JSONArray()
         scene.animations.take(20).forEach { clip ->
@@ -202,11 +250,20 @@ object AiNativeCreator {
         return JSONObject()
             .put("sceneName", scene.name)
             .put("objects", objects)
+            .put("lights", lights)
+            .put("renderSettings", JSONObject()
+                .put("ambientColor", scene.renderSettings.ambientColor)
+                .put("ambientStrength", scene.renderSettings.ambientStrength)
+                .put("fogEnabled", scene.renderSettings.fogEnabled)
+                .put("fogDensity", scene.renderSettings.fogDensity))
             .put("animationClips", clips)
             .put("availablePrimitives", JSONArray(PrimitiveType.values().map { it.name }))
             .put("availableResourceKits", JSONArray(SceneResourcePreset.values().map { it.name }))
             .put("availableModifiers", JSONArray(SceneModifierType.values().map { it.name }))
             .put("availableAnimations", JSONArray(AnimationPreset.values().map { it.name }))
+            .put("availableTexturePresets", JSONArray(SceneTexturePreset.values().map { it.name }))
+            .put("availableShaderPresets", JSONArray(SceneShaderPreset.values().map { it.name }))
+            .put("availableLightTypes", JSONArray(SceneLightType.values().map { it.name }))
             .put("availableAnimationSettings", JSONObject().put("fpsRange", "1..120").put("interpolation", JSONArray(listOf("LINEAR", "EASE_IN_OUT", "CONSTANT"))))
     }
 
@@ -243,6 +300,28 @@ object AiNativeCreator {
                     primitive = args.stringOrNull("primitive"),
                     preset = args.stringOrNull("preset") ?: args.stringOrNull("material"),
                     color = args.stringOrNull("color"),
+                    texturePreset = args.stringOrNull("texturePreset"),
+                    textureScale = args.floatOrNull("textureScale"),
+                    textureStrength = args.floatOrNull("textureStrength"),
+                    shaderPreset = args.stringOrNull("shaderPreset"),
+                    roughness = args.floatOrNull("roughness"),
+                    metallic = args.floatOrNull("metallic"),
+                    emissionColor = args.stringOrNull("emissionColor"),
+                    emissionStrength = args.floatOrNull("emissionStrength"),
+                    lightType = args.stringOrNull("type"),
+                    directionX = args.floatOrNull("directionX"),
+                    directionY = args.floatOrNull("directionY"),
+                    directionZ = args.floatOrNull("directionZ"),
+                    intensity = args.floatOrNull("intensity"),
+                    range = args.floatOrNull("range"),
+                    innerConeDegrees = args.floatOrNull("innerConeDegrees"),
+                    outerConeDegrees = args.floatOrNull("outerConeDegrees"),
+                    ambientColor = args.stringOrNull("ambientColor"),
+                    ambientStrength = args.floatOrNull("ambientStrength"),
+                    fogEnabled = args.booleanOrNull("fogEnabled"),
+                    fogColor = args.stringOrNull("fogColor"),
+                    fogDensity = args.floatOrNull("fogDensity"),
+                    vertexWobbleValue = args.floatOrNull("vertexWobble"),
                     modifier = args.stringOrNull("modifier"),
                     animation = args.stringOrNull("animation"),
                     name = args.stringOrNull("name"),
@@ -271,8 +350,10 @@ object AiNativeCreator {
             }
         }
         require(operations.isNotEmpty()) { "The AI returned an empty action list." }
-        if (operations.any { it.tool == "build_film" }) {
-            require(operations.size == 1) { "A build_film plan must contain exactly one operation." }
+        val filmIndex = operations.indexOfFirst { it.tool == "build_film" }
+        if (filmIndex >= 0) {
+            require(filmIndex == 0) { "The build_film action must be first so subsequent native tools can detail its scene." }
+            require(operations.count { it.tool == "build_film" } == 1) { "A creation plan may contain only one build_film action." }
         }
         return NativeCreationPlan(
             title = root.optString("title", "Renderplus Creation").trim().take(72).ifBlank { "Renderplus Creation" },
@@ -376,6 +457,100 @@ object NativeToolExecutor {
                         require(color.matches(Regex("^#[0-9A-F]{6}$"))) { "Color must be a six-digit hex value such as #A83B45." }
                         working = working.updateObject(id) { it.copy(materialColor = color) }
                         selectedId = id
+                    }
+                    "configure_material" -> {
+                        val id = resolveTarget(action.target, working, aliases)
+                        val color = action.color?.trim()?.uppercase()
+                        val emission = action.emissionColor?.trim()?.uppercase()
+                        require(color == null || color.matches(Regex("^#[0-9A-F]{6}$"))) { "Material color must be #RRGGBB." }
+                        require(emission == null || emission.matches(Regex("^#[0-9A-F]{6}$"))) { "Emission color must be #RRGGBB." }
+                        val texture = action.texturePreset?.let { enumValue<SceneTexturePreset>(it, "texture preset") }
+                        val shader = action.shaderPreset?.let { enumValue<SceneShaderPreset>(it, "shader preset") }
+                        working = working.updateObject(id) { item ->
+                            item.copy(
+                                materialColor = color ?: item.materialColor,
+                                texturePreset = texture ?: item.texturePreset,
+                                textureScale = action.textureScale?.coerceIn(0.25f, 64f) ?: item.textureScale,
+                                textureStrength = action.textureStrength?.coerceIn(0f, 1f) ?: item.textureStrength,
+                                shaderPreset = shader ?: item.shaderPreset,
+                                roughness = action.roughness?.coerceIn(0.02f, 1f) ?: item.roughness,
+                                metallic = action.metallic?.coerceIn(0f, 1f) ?: item.metallic,
+                                emissionColor = emission ?: item.emissionColor,
+                                emissionStrength = action.emissionStrength?.coerceIn(0f, 12f) ?: item.emissionStrength,
+                                vertexWobble = action.vertexWobbleValue?.coerceIn(0f, 0.25f) ?: item.vertexWobble
+                            )
+                        }
+                        selectedId = id
+                    }
+                    "add_light" -> {
+                        val type = enumValue<SceneLightType>(action.lightType, "light type")
+                        require(working.lights.count { it.enabled } < 4 || action.enabled == false) {
+                            "The current real-time preview supports up to four enabled scene lights."
+                        }
+                        working = working.addLight(type, action.name ?: "Light")
+                        val created = working.lights.last()
+                        working = working.updateLight(created.id) { light ->
+                            light.copy(
+                                x = action.x?.coerceIn(-50f, 50f) ?: light.x,
+                                y = action.y?.coerceIn(-50f, 50f) ?: light.y,
+                                z = action.z?.coerceIn(-50f, 50f) ?: light.z,
+                                directionX = action.directionX?.coerceIn(-1f, 1f) ?: light.directionX,
+                                directionY = action.directionY?.coerceIn(-1f, 1f) ?: light.directionY,
+                                directionZ = action.directionZ?.coerceIn(-1f, 1f) ?: light.directionZ,
+                                color = checkedColor(action.color ?: light.color, "light color"),
+                                intensity = action.intensity?.coerceIn(0f, 20f) ?: light.intensity,
+                                range = action.range?.coerceIn(0.5f, 100f) ?: light.range,
+                                innerConeDegrees = action.innerConeDegrees?.coerceIn(1f, 88f) ?: light.innerConeDegrees,
+                                outerConeDegrees = action.outerConeDegrees?.coerceIn(2f, 89f) ?: light.outerConeDegrees,
+                                enabled = action.enabled ?: light.enabled
+                            )
+                        }
+                        action.reference?.takeIf { it.isNotBlank() }?.let { aliases["light/$it"] = created.id }
+                    }
+                    "update_light" -> {
+                        val id = resolveLightTarget(action.target, working, aliases)
+                        val currentLight = working.lights.first { it.id == id }
+                        require(
+                            action.enabled != true ||
+                                currentLight.enabled ||
+                                working.lights.count { it.enabled } < 4
+                        ) {
+                            "The current real-time preview supports up to four enabled scene lights."
+                        }
+                        working = working.updateLight(id) { light ->
+                            light.copy(
+                                type = action.lightType?.let { enumValue<SceneLightType>(it, "light type") } ?: light.type,
+                                x = action.x?.coerceIn(-50f, 50f) ?: light.x,
+                                y = action.y?.coerceIn(-50f, 50f) ?: light.y,
+                                z = action.z?.coerceIn(-50f, 50f) ?: light.z,
+                                directionX = action.directionX?.coerceIn(-1f, 1f) ?: light.directionX,
+                                directionY = action.directionY?.coerceIn(-1f, 1f) ?: light.directionY,
+                                directionZ = action.directionZ?.coerceIn(-1f, 1f) ?: light.directionZ,
+                                color = action.color?.let { checkedColor(it, "light color") } ?: light.color,
+                                intensity = action.intensity?.coerceIn(0f, 20f) ?: light.intensity,
+                                range = action.range?.coerceIn(0.5f, 100f) ?: light.range,
+                                innerConeDegrees = action.innerConeDegrees?.coerceIn(1f, 88f) ?: light.innerConeDegrees,
+                                outerConeDegrees = action.outerConeDegrees?.coerceIn(2f, 89f) ?: light.outerConeDegrees,
+                                enabled = action.enabled ?: light.enabled
+                            )
+                        }
+                    }
+                    "delete_light" -> {
+                        val id = resolveLightTarget(action.target, working, aliases)
+                        working = working.removeLight(id)
+                    }
+                    "configure_render_settings" -> {
+                        val current = working.renderSettings
+                        working = working.withRenderSettings(
+                            current.copy(
+                                ambientColor = action.ambientColor?.let { checkedColor(it, "ambient color") } ?: current.ambientColor,
+                                ambientStrength = action.ambientStrength?.coerceIn(0f, 1f) ?: current.ambientStrength,
+                                fogEnabled = action.fogEnabled ?: current.fogEnabled,
+                                fogColor = action.fogColor?.let { checkedColor(it, "fog color") } ?: current.fogColor,
+                                fogDensity = action.fogDensity?.coerceIn(0f, 0.25f) ?: current.fogDensity,
+                                vertexWobble = action.vertexWobbleValue?.coerceIn(0f, 0.25f) ?: current.vertexWobble
+                            )
+                        )
                     }
                     "set_visibility" -> {
                         val id = resolveTarget(action.target, working, aliases)
@@ -547,6 +722,20 @@ object NativeToolExecutor {
 
     private fun NativeToolAction.hasTransform(): Boolean =
         listOf(x, y, z, rotationX, rotationY, rotationZ, scale, scaleX, scaleY, scaleZ).any { it != null }
+
+    private fun checkedColor(value: String, label: String): String {
+        val color = value.trim().uppercase()
+        require(color.matches(Regex("^#[0-9A-F]{6}$"))) { "$label must be a six-digit hex value such as #A83B45." }
+        return color
+    }
+
+    private fun resolveLightTarget(target: String?, scene: SceneDocument, aliases: Map<String, String>): String {
+        require(!target.isNullOrBlank()) { "The light target is required." }
+        val resolved = aliases["light/$target"] ?: target
+        return scene.lights.firstOrNull { it.id == resolved }?.id
+            ?: scene.lights.firstOrNull { it.name.equals(resolved, ignoreCase = true) }?.id
+            ?: error("Light '" + target + "' does not exist in the current scene.")
+    }
 
     private fun resolveTarget(target: String?, scene: SceneDocument, aliases: Map<String, String>): String {
         require(!target.isNullOrBlank()) { "The target argument is required." }

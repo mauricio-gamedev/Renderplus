@@ -122,12 +122,45 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - The next CI attempt (`47269346390` / PR `47269351107`) compiled the app code but failed compiling `NativeToolAgentTest.kt`: the camera action data class names its camera target field `cameraTargetX`, while one test incorrectly used `targetX`. The test now uses the correct `cameraTargetX` field. New CI is required to validate this correction.
 - Unit tests, debug APK assembly, artifact upload, and physical-device interaction testing remain pending.
 
+
+## 0.9.0 validation result
+- The follow-up correction commit `421e793585d983e17d920c75feeeae7a77b88f64` passed push Actions run `47270080344` and pull-request run `47270085717`. The mismatch in the native camera-keyframe test was fixed. This validates the 0.9.0 source and Preview build.
+
+## 0.10.0 implementation in this increment
+- Added a native appearance model to SceneObject: procedural texture preset, texture scale/strength, shader preset, roughness, metallic response, emission color/strength, and per-object vertex-wobble amount.
+- Added SceneTexturePreset values NONE, PSX_CHECKER, BRICK, STONE, RUST, WOOD, CONCRETE, GRIME, and FABRIC.
+- Added SceneShaderPreset values STANDARD, UNLIT, TOON, EMISSIVE, PSX_DITHER, and RIM.
+- Added SceneLight and SceneRenderSettings models. Scene lights support DIRECTIONAL, POINT and SPOT types, color/intensity, range and spot cone values. The preview evaluates up to four enabled lights per frame.
+- Rebuilt the OpenGL mesh vertex format to carry position, vertex color, face normal, and automatically generated per-face planar UV coordinates.
+- Replaced the simple color-tint fragment with a real per-fragment lighting shader. It evaluates diffuse and specular response, procedural UV texture patterns, built-in shader modes, emission, fog and PSX vertex wobble.
+- Added built-in material controls to the scene dock for texture preset, shader preset, texture scale/strength, roughness, metallic response, plus controls to add directional/point/spot lights and toggle fog.
+- Expanded NativeToolCatalog/NativeToolExecutor with configure_material, add_light, update_light, delete_light, and configure_render_settings. The AI now receives current material/light/render settings in the scene inventory.
+- SceneRepository schema advanced to version 8 and persists all surface settings, lights and render environment. Earlier projects load with defaults.
+- Added tests for material assignment, invalid material rejection, light create/update/delete, and environment fog/vertex wobble. NativeToolAgentTest now contains 15 tests.
+- Bumped Android app version to 0.10.0 / versionCode 10. The debug package uses application ID suffix `.preview10` and label `Renderplus Preview 0.10`, so it can be installed next to older Preview packages without uninstalling them.
+
+## 0.10.0 preview installation note
+- The debug build uses application ID suffix `.preview10` and label `Renderplus Preview 0.10`. It installs alongside the original Renderplus app and earlier Preview builds, without removing their local projects.
+- Preview 0.10 has its own app-private storage. Configure the OpenRouter key again in this package; no credentials are copied between packages.
+- GitHub Actions debug certificates are generated per runner. A future in-place Preview 0.10 update will require a stable signing key stored only as a GitHub Actions secret. Never commit a keystore or password.
+
+## 0.10.0 honest scope boundaries
+- The new textures are procedural GLSL surface patterns using automatically generated planar UV coordinates. There is not yet image import, a manual UV unwrap/editor, UV painting, or texture asset library.
+- Shader modes are fixed, native GLSL programs selected through material settings. The AI does not generate or compile custom shader source. The current surface model is a real-time diffuse/specular approximation, not a complete physically based renderer or node graph.
+- Directional, point and spot lights affect per-fragment shading; shadow maps, soft shadows, volumetric lights, HDR environment lighting and cinematic light rigs remain future work.
+- Mesh editing/topology, true bevel/subdivision/boolean geometry modifiers, curves, collection hierarchy, parenting/constraints, F-curve editor, armatures, skinning, bone animation, shape keys, physics, compositor, audio/video sequencing, MP4 export, GLB/glTF export and Godot handoff remain future work.
+- The 0.10.0 Actions run and APK build are pending.
+
+## 0.10.0 architecture roadmap
+- The ordered follow-up milestones are recorded in `docs/BLENDER_INSPIRED_ENGINE_ROADMAP.md`: editable mesh/topology/modifiers/curves; scene hierarchy and constraints; camera/lens and F-curve graph editing; armatures/skinning/character animation; physics and simulations; compositing/audio/video/MP4; GLB/glTF and Godot export.
+- NativeToolCatalog must expose a new capability only after the corresponding editor operation, persistence, preview behavior, and tests are complete.
+
 ## Exact next steps
-1. Validate 0.9.0 GitHub Actions compile, unit tests, debug APK assembly, uploaded artifact, and physical-device AI Create execution; confirm save/reload of object and camera tracks.
-2. Add true mesh edit mode, vertex/edge/face selection, topology operations, bevel/subdivision/boolean modifiers, curves, and an editable modifier stack.
-3. Add object collections/hierarchy, parenting, constraints, full camera/lens controls, and F-curve Graph Editor.
-4. Add real light objects and shadows, texture/UV tools, material nodes, fog, vertex wobble, and PSX render settings.
-5. Add mesh-based characters, armatures, skin weights, bone constraints, walk/run cycles, shape keys, and physics.
-6. Add compositing layers, audio tracks, video sequencing, and final MP4 export.
-7. Add GLB/glTF export and the planned Godot handoff.
-8. Continue game-authoring: components, visual logic, runtime, and engine handoff.
+1. Validate 0.10.0 GitHub Actions unit tests, debug APK assembly and artifact upload; install Preview 0.10 next to prior versions and test textures, shader modes, directional/point/spot lights, fog, wobble, AI planning/execution, and scene save/reload on device.
+2. Add image-texture import, an editable UV unwrap/pack/paint workspace, and an offline texture/material asset library.
+3. Deliver editable mesh topology (vertex/edge/face selection), mesh operations, real Bevel/Subdivision/Solidify/Boolean modifier evaluation, curve objects and editable modifier parameters.
+4. Add collections, parenting, object constraints, full camera/lens controls and the F-curve Graph Editor.
+5. Add armatures, skin weights, IK, skeletal animation, shape keys and retargetable character motions.
+6. Add physics/simulation with deterministic preview bake/cache.
+7. Add shadow mapping, volumetric lighting, compositing, audio/video sequencing, final MP4 export and render presets.
+8. Add GLB/glTF import/export and the planned Godot handoff; then continue game-authoring components, visual logic and runtime.

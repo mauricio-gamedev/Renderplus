@@ -7,27 +7,37 @@ The model response is data only. Renderplus never executes model-generated sourc
 
 ## Creation flow
 1. The user opens AI Create from the editor top bar or tool shelf and enters a natural-language request.
-2. Renderplus sends the prompt and a bounded inventory of the current scene to the configured OpenAI-compatible endpoint. The inventory contains selected object metadata such as IDs, names, primitive types, visibility, transforms, material colors, modifiers, and animation-clip metadata. It does not upload mesh data or project files.
+2. Renderplus sends the prompt and a bounded inventory of the current scene to the configured OpenAI-compatible endpoint. The inventory contains object IDs, names, primitive types, visibility, transforms, material and texture presets, shader mode, roughness/metallic values, modifiers, lights, render settings, and animation-clip metadata. It does not upload mesh data or project files.
 3. The AI receives a catalog generated from the current native enums and registered tool descriptions, including exact names for known kit parts.
 4. The model returns a strict JSON plan with at most 24 operations. Unknown operations and unsupported enum values are not executed.
-5. NativeToolExecutor resolves existing object IDs/names and kit aliases, applies safe value bounds, then calls Renderplus's existing scene, modifier, material, object-animation, camera-animation, timeline, and film-builder functions.
-6. The editor shows an execution report. When the plan creates object or camera motion, playback starts automatically. The resulting scene and keyframes remain editable and can be saved using the regular project workflow.
-7. The AI Create dialog keeps its action bar pinned while the prompt and generated plan area scroll independently, so Execute remains reachable on short landscape screens.
+5. NativeToolExecutor resolves existing object IDs/names and kit aliases, applies safe value bounds, then calls Renderplus's own scene, modifier, material, light, environment, object-animation, camera-animation, timeline, and film-builder functions.
+6. The editor shows an execution report. When the plan creates object or camera motion, playback starts automatically. The resulting scene, materials, lights, and keyframes remain editable and can be saved through the regular project workflow.
 
 ## Registered native actions
 - `create_primitive`: add an editable Cube, Sphere, Cylinder, Plane, Cone, Torus, Icosphere, Pyramid, Octahedron, or Capsule mesh.
-- `add_resource_kit`: add an editable PSX Room, Corridor, Forest, Abandoned Lab, Crypt, or Night Street kit. A kit can be referenced by alias and each known child part can be targeted by name, for example `lab/Reactor Core`.
+- `add_resource_kit`: add an editable PSX Room, Corridor, Forest, Abandoned Lab, Crypt, or Night Street kit. A kit can be referenced by alias and each known child part can be targeted by name.
 - `duplicate_object`, `rename_object`, `delete_object`: manage existing scene objects.
 - `transform_object`: change position, rotation, and scale.
-- `set_material`: use one of the implemented PSX palette colors.
-- `set_material_color`: assign a validated editable six-digit hex base color (`#RRGGBB`) to the viewport material tint.
+- `set_material`, `set_material_color`: use PSX palette or validated custom base colors.
+- `configure_material`: set a procedural UV texture preset, built-in shader mode, texture scale/strength, roughness, metallic response, emission, and per-object vertex wobble.
+- `add_light`, `update_light`, `delete_light`: create and edit directional, point, and spot lights. The current real-time preview evaluates up to four enabled lights.
+- `configure_render_settings`: configure scene ambient lighting, distance fog, and PSX vertex wobble.
 - `set_visibility`: show or hide an object.
 - `set_modifier`: toggle the existing Mirror X or Array X modifier.
 - `apply_animation`: apply an existing editable whole-object motion preset.
-- `set_transform_keyframe`: write an editable object transform keyframe with LINEAR, EASE_IN_OUT, or CONSTANT interpolation. Multiple calls define custom whole-object motion on a timeline clip.
-- `set_camera_keyframe`: write an editable preview-camera keyframe with yaw, pitch, distance, target, and interpolation. This works on ordinary animation clips as well as film clips.
+- `set_transform_keyframe`: write an editable object transform keyframe with LINEAR, EASE_IN_OUT, or CONSTANT interpolation.
+- `set_camera_keyframe`: write an editable preview-camera keyframe with yaw, pitch, distance, target, and interpolation.
 - `configure_animation_clip`: set an editable clip's FPS, start/end frame, and loop mode.
 - `build_film`: create a 3–8 shot editable storyboard using native scene kits, Icosphere hero placeholders, existing object-animation presets, and camera keyframes. This action must be the only action in its plan.
+
+## Material and lighting engine (0.10)
+- Mesh vertices now carry per-face normals and automatically generated planar UV coordinates.
+- The OpenGL ES preview shader supports procedural patterns: PSX checker, brick, stone, rust, wood grain, concrete, grime, and coarse fabric.
+- Built-in shader styles: Standard diffuse/specular, Unlit, Toon, Emissive, PSX Dither, and Rim highlight.
+- Surface controls: roughness, metallic response, base color, emission color/strength, texture scale/strength.
+- Directional, point, and spot light calculations run per fragment. Up to four enabled lights are evaluated in a frame.
+- Scene ambient lighting, distance fog, and PSX-style vertex wobble are applied by the same renderer.
+- The selected surface and scene-light properties are persisted in scene schema version 8.
 
 ## Film constraints
 - Environment kits: Room, Corridor, Forest Clearing, Abandoned Lab, Crypt, and Night Street.
@@ -45,9 +55,10 @@ The model response is data only. Renderplus never executes model-generated sourc
 
 ## Honest current limits
 - The AI can only operate actions explicitly registered in NativeToolCatalog and implemented in NativeToolExecutor.
-- New resource kits are primitive-based blockouts. They are editable components, not detailed finished assets.
-- The current film builder creates Icosphere hero placeholders, not complete human/creature meshes, armatures, skeletal rigs, facial animation, or walk/run cycles.
-- Custom animation keyframes currently animate whole-object transforms and the preview camera. Bone animation, mesh deformation, and shape keys are not available yet.
-- The editor still lacks full mesh edit/sculpt/topology tools, bevel/subdivision/boolean modifiers, curves, UV editing, texture painting, material nodes, real light objects, physics, F-curve graph editor, compositing, audio tracks, video sequencing, final MP4 export, and GLB/glTF or Godot export.
-- Camera keyframes control the current preview camera; this is not yet a full cinematic camera/lens system with depth of field or motion blur.
-- Requests requiring missing capabilities must be reported as limited; the AI must not claim that those resources or results were created.
+- The texture system currently creates procedural surface patterns in GLSL. It does not yet import image files, paint textures, provide a UV unwrap/editor, or create user-defined material node graphs.
+- Built-in GLSL styles are fixed native shader modes; the model does not generate or compile custom shader source. The surface response is a real-time diffuse/specular approximation, not a complete physically based renderer.
+- Lights affect per-fragment shading, but shadow mapping, soft shadows, volumetric lighting, HDR environment maps, and advanced cinematic lighting are not implemented.
+- Resource kits are primitive-based blockouts, not detailed finished assets. The current film builder still creates Icosphere hero placeholders.
+- Character mesh authoring, armatures, skin weights, skeletal/facial animation, mesh deformation, shape keys, sculpt/edit topology, bevel/subdivision/boolean modifiers, curves, physics, F-curve Graph Editor, compositing, audio tracks, video sequencing, final MP4 export, and GLB/glTF or Godot export remain future work.
+- Camera keyframes control the current preview camera; this is not yet a full lens system with depth of field or motion blur.
+- Requests requiring missing capabilities must be reported as limited; the AI must not claim those resources or results were created.

@@ -75,6 +75,10 @@ import io.astromg01.renderplus.scene.PrimitiveType
 import io.astromg01.renderplus.scene.SceneDocument
 import io.astromg01.renderplus.scene.SceneMaterialPreset
 import io.astromg01.renderplus.scene.SceneModifierType
+import io.astromg01.renderplus.scene.SceneShaderPreset
+import io.astromg01.renderplus.scene.SceneTexturePreset
+import io.astromg01.renderplus.scene.SceneLightType
+import io.astromg01.renderplus.scene.SceneLight
 import io.astromg01.renderplus.scene.SceneObject
 import io.astromg01.renderplus.scene.SceneRepository
 import io.astromg01.renderplus.scene.SceneResourcePreset
@@ -357,7 +361,7 @@ fun RenderplusStudioScreen() {
                                         status = scene.objects.firstOrNull { it.id == tappedId }
                                             ?.let { "${it.name} selected" } ?: "Selection cleared"
                                     }
-                                    view.updateScene(animatedObjects, selectedObjectId)
+                                    view.updateScene(animatedObjects, selectedObjectId, scene.lights, scene.renderSettings)
                                 }
                             },
                             update = { view ->
@@ -366,7 +370,7 @@ fun RenderplusStudioScreen() {
                                     status = scene.objects.firstOrNull { it.id == tappedId }
                                         ?.let { "${it.name} selected" } ?: "Selection cleared"
                                 }
-                                view.updateScene(animatedObjects, selectedObjectId)
+                                view.updateScene(animatedObjects, selectedObjectId, scene.lights, scene.renderSettings)
                             }
                         )
                         ViewportLabel(
@@ -414,6 +418,26 @@ fun RenderplusStudioScreen() {
                             commitScene(scene.updateObject(id) { it.copy(materialColor = color) })
                             status = "Material updated"
                         }
+                    },
+                    onAppearance = { updated ->
+                        selectedObjectId?.let { id ->
+                            commitScene(scene.updateObject(id) { updated.copy(id = it.id, name = it.name) })
+                            status = "Surface settings updated"
+                        }
+                    },
+                    lights = scene.lights,
+                    onAddLight = { type ->
+                        if (scene.lights.count { it.enabled } < 4) {
+                            commitScene(scene.addLight(type))
+                            status = type.name + " light added"
+                        } else {
+                            status = "Preview supports up to four enabled lights"
+                        }
+                    },
+                    fogEnabled = scene.renderSettings.fogEnabled,
+                    onToggleFog = {
+                        commitScene(scene.copy(renderSettings = scene.renderSettings.copy(fogEnabled = !scene.renderSettings.fogEnabled)))
+                        status = if (scene.renderSettings.fogEnabled) "Fog disabled" else "Fog enabled"
                     },
                     onToggleModifier = { type ->
                         selectedObjectId?.let { id ->
@@ -906,6 +930,11 @@ private fun StudioSceneDock(
     onTransform: (SceneObject) -> Unit,
     onTransformFinished: () -> Unit,
     onMaterialColor: (String) -> Unit,
+    onAppearance: (SceneObject) -> Unit,
+    lights: List<SceneLight>,
+    onAddLight: (SceneLightType) -> Unit,
+    fogEnabled: Boolean,
+    onToggleFog: () -> Unit,
     onToggleModifier: (SceneModifierType) -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
@@ -1018,6 +1047,65 @@ private fun StudioSceneDock(
                                 )
                             }
                         }
+                    }
+                    Spacer(modifier = Modifier.height(5.dp))
+                    DockTitle("TEXTURE", selectedObject.texturePreset.name.replace('_', ' '), uiScale)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        SceneTexturePreset.values().forEach { texture ->
+                            OutlinedButton(
+                                onClick = { onAppearance(selectedObject.copy(texturePreset = texture)) },
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                                border = BorderStroke(
+                                    if (selectedObject.texturePreset == texture) 1.dp else 0.5.dp,
+                                    if (selectedObject.texturePreset == texture) StudioAccent else StudioBorder
+                                )
+                            ) {
+                                Text(texture.name.replace('_', ' '), fontSize = (6f * uiScale).sp, color = StudioText)
+                            }
+                        }
+                    }
+                    DockTitle("SHADER", selectedObject.shaderPreset.name.replace('_', ' '), uiScale)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        SceneShaderPreset.values().forEach { shader ->
+                            OutlinedButton(
+                                onClick = { onAppearance(selectedObject.copy(shaderPreset = shader)) },
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                                border = BorderStroke(
+                                    if (selectedObject.shaderPreset == shader) 1.dp else 0.5.dp,
+                                    if (selectedObject.shaderPreset == shader) StudioAccent else StudioBorder
+                                )
+                            ) {
+                                Text(shader.name.replace('_', ' '), fontSize = (6f * uiScale).sp, color = StudioText)
+                            }
+                        }
+                    }
+                    StudioTransformSlider("TEX SCALE", selectedObject.textureScale, 0.25f..24f, uiScale, {}) {
+                        onAppearance(selectedObject.copy(textureScale = it))
+                    }
+                    StudioTransformSlider("TEX MIX", selectedObject.textureStrength, 0f..1f, uiScale, {}) {
+                        onAppearance(selectedObject.copy(textureStrength = it))
+                    }
+                    StudioTransformSlider("ROUGH", selectedObject.roughness, 0.02f..1f, uiScale, {}) {
+                        onAppearance(selectedObject.copy(roughness = it))
+                    }
+                    StudioTransformSlider("METAL", selectedObject.metallic, 0f..1f, uiScale, {}) {
+                        onAppearance(selectedObject.copy(metallic = it))
+                    }
+                    DockTitle("LIGHTING", lights.count { it.enabled }.toString() + " ENABLED", uiScale)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        TinyAction("SUN", { onAddLight(SceneLightType.DIRECTIONAL) }, uiScale)
+                        TinyAction("POINT", { onAddLight(SceneLightType.POINT) }, uiScale)
+                        TinyAction("SPOT", { onAddLight(SceneLightType.SPOT) }, uiScale)
+                        TinyAction(if (fogEnabled) "FOG ✓" else "FOG", onToggleFog, uiScale)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     DockTitle("MODIFIERS", "NON-DESTRUCTIVE", uiScale)

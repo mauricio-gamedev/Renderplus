@@ -30,6 +30,15 @@ class SceneRepository(context: Context) {
                     .put("scaleZ", item.scaleZ.toDouble())
                     .put("visible", item.visible)
                     .put("materialColor", item.materialColor)
+                    .put("texturePreset", item.texturePreset.name)
+                    .put("textureScale", item.textureScale.toDouble())
+                    .put("textureStrength", item.textureStrength.toDouble())
+                    .put("shaderPreset", item.shaderPreset.name)
+                    .put("roughness", item.roughness.toDouble())
+                    .put("metallic", item.metallic.toDouble())
+                    .put("emissionColor", item.emissionColor)
+                    .put("emissionStrength", item.emissionStrength.toDouble())
+                    .put("vertexWobble", item.vertexWobble.toDouble())
                     .put("modifiers", JSONArray().apply {
                         item.modifiers.forEach { modifier ->
                             put(
@@ -43,6 +52,35 @@ class SceneRepository(context: Context) {
                     })
             )
         }
+
+        val lightsJson = JSONArray()
+        document.lights.forEach { light ->
+            lightsJson.put(
+                JSONObject()
+                    .put("id", light.id)
+                    .put("name", light.name)
+                    .put("type", light.type.name)
+                    .put("x", light.x.toDouble()).put("y", light.y.toDouble()).put("z", light.z.toDouble())
+                    .put("directionX", light.directionX.toDouble())
+                    .put("directionY", light.directionY.toDouble())
+                    .put("directionZ", light.directionZ.toDouble())
+                    .put("color", light.color)
+                    .put("intensity", light.intensity.toDouble())
+                    .put("range", light.range.toDouble())
+                    .put("innerConeDegrees", light.innerConeDegrees.toDouble())
+                    .put("outerConeDegrees", light.outerConeDegrees.toDouble())
+                    .put("enabled", light.enabled)
+            )
+        }
+
+        val settings = document.renderSettings
+        val renderSettingsJson = JSONObject()
+            .put("ambientColor", settings.ambientColor)
+            .put("ambientStrength", settings.ambientStrength.toDouble())
+            .put("fogEnabled", settings.fogEnabled)
+            .put("fogColor", settings.fogColor)
+            .put("fogDensity", settings.fogDensity.toDouble())
+            .put("vertexWobble", settings.vertexWobble.toDouble())
 
         val animationsJson = JSONArray()
         document.animations.forEach { clip ->
@@ -122,9 +160,11 @@ class SceneRepository(context: Context) {
 
         val root = JSONObject()
             .put("format", "renderplus-scene")
-            .put("version", 7)
+            .put("version", 8)
             .put("name", document.name)
             .put("objects", objectsJson)
+            .put("lights", lightsJson)
+            .put("renderSettings", renderSettingsJson)
             .put("animations", animationsJson)
             .put("filmProject", filmJson ?: JSONObject.NULL)
 
@@ -170,6 +210,17 @@ class SceneRepository(context: Context) {
                             scaleZ = item.optDouble("scaleZ", 1.0).toFloat(),
                             visible = item.optBoolean("visible", true),
                             materialColor = item.optString("materialColor", "#FFFFFF"),
+                            texturePreset = runCatching { SceneTexturePreset.valueOf(item.optString("texturePreset", "NONE")) }
+                                .getOrDefault(SceneTexturePreset.NONE),
+                            textureScale = item.optDouble("textureScale", 3.0).toFloat().coerceIn(0.25f, 64f),
+                            textureStrength = item.optDouble("textureStrength", 0.55).toFloat().coerceIn(0f, 1f),
+                            shaderPreset = runCatching { SceneShaderPreset.valueOf(item.optString("shaderPreset", "STANDARD")) }
+                                .getOrDefault(SceneShaderPreset.STANDARD),
+                            roughness = item.optDouble("roughness", 0.78).toFloat().coerceIn(0.02f, 1f),
+                            metallic = item.optDouble("metallic", 0.0).toFloat().coerceIn(0f, 1f),
+                            emissionColor = item.optString("emissionColor", "#FFFFFF"),
+                            emissionStrength = item.optDouble("emissionStrength", 0.0).toFloat().coerceIn(0f, 12f),
+                            vertexWobble = item.optDouble("vertexWobble", 0.0).toFloat().coerceIn(0f, 0.25f),
                             modifiers = (item.optJSONArray("modifiers") ?: JSONArray()).let { array ->
                                 buildList {
                                     for (modifierIndex in 0 until array.length()) {
@@ -192,6 +243,43 @@ class SceneRepository(context: Context) {
                     )
                 }
             }
+
+            val lightsArray = root.optJSONArray("lights") ?: JSONArray()
+            val lights = buildList {
+                for (index in 0 until lightsArray.length()) {
+                    val light = lightsArray.optJSONObject(index) ?: continue
+                    val type = runCatching { SceneLightType.valueOf(light.optString("type", "POINT")) }
+                        .getOrDefault(SceneLightType.POINT)
+                    add(
+                        SceneLight(
+                            id = light.optString("id", "light-" + index),
+                            name = light.optString("name", "Light " + (index + 1)),
+                            type = type,
+                            x = light.optDouble("x", 0.0).toFloat(),
+                            y = light.optDouble("y", 4.0).toFloat(),
+                            z = light.optDouble("z", 0.0).toFloat(),
+                            directionX = light.optDouble("directionX", 0.0).toFloat(),
+                            directionY = light.optDouble("directionY", -1.0).toFloat(),
+                            directionZ = light.optDouble("directionZ", 0.0).toFloat(),
+                            color = light.optString("color", "#FFFFFF"),
+                            intensity = light.optDouble("intensity", 1.4).toFloat().coerceIn(0f, 20f),
+                            range = light.optDouble("range", 12.0).toFloat().coerceIn(0.5f, 100f),
+                            innerConeDegrees = light.optDouble("innerConeDegrees", 22.0).toFloat().coerceIn(1f, 89f),
+                            outerConeDegrees = light.optDouble("outerConeDegrees", 38.0).toFloat().coerceIn(2f, 89f),
+                            enabled = light.optBoolean("enabled", true)
+                        )
+                    )
+                }
+            }
+            val settingsJson = root.optJSONObject("renderSettings")
+            val renderSettings = SceneRenderSettings(
+                ambientColor = settingsJson?.optString("ambientColor", "#A3B4D1") ?: "#A3B4D1",
+                ambientStrength = settingsJson?.optDouble("ambientStrength", 0.32)?.toFloat()?.coerceIn(0f, 1f) ?: 0.32f,
+                fogEnabled = settingsJson?.optBoolean("fogEnabled", false) ?: false,
+                fogColor = settingsJson?.optString("fogColor", "#202738") ?: "#202738",
+                fogDensity = settingsJson?.optDouble("fogDensity", 0.025)?.toFloat()?.coerceIn(0f, 0.25f) ?: 0.025f,
+                vertexWobble = settingsJson?.optDouble("vertexWobble", 0.0)?.toFloat()?.coerceIn(0f, 0.25f) ?: 0f
+            )
 
             val animationsArray = root.optJSONArray("animations") ?: JSONArray()
             val animations = buildList {
@@ -318,7 +406,9 @@ class SceneRepository(context: Context) {
                 name = root.optString("name", "Untitled Scene"),
                 objects = objects,
                 animations = animations.ifEmpty { listOf(AnimationClip.starter()) },
-                filmProject = filmProject
+                filmProject = filmProject,
+                lights = if (root.has("lights")) lights else listOf(SceneLight.starter()),
+                renderSettings = renderSettings
             )
         }.getOrElse {
             SceneDocument.starter()

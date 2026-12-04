@@ -5,6 +5,8 @@ import android.opengl.GLSurfaceView
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import io.astromg01.renderplus.scene.SceneObject
+import io.astromg01.renderplus.scene.SceneLight
+import io.astromg01.renderplus.scene.SceneRenderSettings
 import io.astromg01.renderplus.scene.CameraState
 import kotlin.math.abs
 
@@ -39,8 +41,13 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
         preserveEGLContextOnPause = true
     }
 
-    fun updateScene(objects: List<SceneObject>, selectedObjectId: String?) {
-        sceneRenderer.updateScene(objects, selectedObjectId)
+    fun updateScene(
+        objects: List<SceneObject>,
+        selectedObjectId: String?,
+        lights: List<SceneLight> = listOf(SceneLight.starter()),
+        settings: SceneRenderSettings = SceneRenderSettings()
+    ) {
+        sceneRenderer.updateScene(objects, selectedObjectId, lights, settings)
     }
 
     fun resetCamera() {

@@ -40,6 +40,15 @@ data class SceneObject(
     val scaleZ: Float = 1f,
     val visible: Boolean = true,
     val materialColor: String = "#FFFFFF",
+    val texturePreset: SceneTexturePreset = SceneTexturePreset.NONE,
+    val textureScale: Float = 3f,
+    val textureStrength: Float = 0.55f,
+    val shaderPreset: SceneShaderPreset = SceneShaderPreset.STANDARD,
+    val roughness: Float = 0.78f,
+    val metallic: Float = 0f,
+    val emissionColor: String = "#FFFFFF",
+    val emissionStrength: Float = 0f,
+    val vertexWobble: Float = 0f,
     val modifiers: List<SceneModifier> = emptyList()
 )
 
@@ -49,7 +58,9 @@ data class SceneDocument(
         SceneObject(id = "cube-1", name = "Cube", x = 0f, y = 0f, z = 0f)
     ),
     val animations: List<AnimationClip> = listOf(AnimationClip.starter()),
-    val filmProject: FilmProject? = null
+    val filmProject: FilmProject? = null,
+    val lights: List<SceneLight> = listOf(SceneLight.starter()),
+    val renderSettings: SceneRenderSettings = SceneRenderSettings()
 ) {
     fun addPrimitive(type: PrimitiveType): SceneDocument {
         val nextNumber = nextObjectNumber()
@@ -88,6 +99,35 @@ data class SceneDocument(
 
     fun updateObject(id: String, transform: (SceneObject) -> SceneObject): SceneDocument =
         copy(objects = objects.map { item -> if (item.id == id) transform(item) else item })
+
+    fun addLight(
+        type: SceneLightType,
+        name: String = type.name.lowercase().replaceFirstChar { it.uppercase() }
+    ): SceneDocument {
+        if (lights.count { it.enabled } >= 4) return this
+        val next = (lights.mapNotNull { it.id.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0) + 1
+        val item = SceneLight(
+            id = "light-$next",
+            name = name.trim().ifBlank { "Light $next" },
+            type = type,
+            x = 0f,
+            y = if (type == SceneLightType.DIRECTIONAL) 4f else 2.5f,
+            z = 0f,
+            directionX = -0.3f,
+            directionY = -1f,
+            directionZ = -0.25f
+        )
+        return copy(lights = lights + item)
+    }
+
+    fun updateLight(id: String, transform: (SceneLight) -> SceneLight): SceneDocument =
+        copy(lights = lights.map { light -> if (light.id == id) transform(light) else light })
+
+    fun removeLight(id: String): SceneDocument =
+        copy(lights = lights.filterNot { it.id == id })
+
+    fun withRenderSettings(settings: SceneRenderSettings): SceneDocument =
+        copy(renderSettings = settings)
 
     fun toggleVisibility(id: String): SceneDocument =
         updateObject(id) { it.copy(visible = !it.visible) }
