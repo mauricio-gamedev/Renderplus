@@ -119,6 +119,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 
 ## 0.9.0 validation
 - The first 0.9.0 CI attempt (`47269051281`) caught two non-exhaustive primitive-symbol `when` expressions in the compact legacy EditorScreen shelf and Outliner after adding Pyramid, Octahedron and Capsule. Both branches have now been added; the new CI run is the validation source of truth.
+- The next CI attempt (`47269346390` / PR `47269351107`) compiled the app code but failed compiling `NativeToolAgentTest.kt`: the camera action data class names its camera target field `cameraTargetX`, while one test incorrectly used `targetX`. The test now uses the correct `cameraTargetX` field. New CI is required to validate this correction.
 - Unit tests, debug APK assembly, artifact upload, and physical-device interaction testing remain pending.
 
 ## Exact next steps

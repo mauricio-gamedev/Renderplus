@@ -290,7 +290,7 @@ class NativeToolAgentTest {
                         yaw = 90f,
                         pitch = 25f,
                         distance = 7f,
-                        targetX = 1.5f,
+                        cameraTargetX = 1.5f,
                         interpolation = "LINEAR"
                     )
                 )
