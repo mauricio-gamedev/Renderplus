@@ -20,6 +20,10 @@ The product is designed for beginners first without blocking advanced workflows 
 - A modular application architecture, introduced when module boundaries are useful and testable.
 - GitHub Actions for repeatable builds and automated checks.
 
+## Beginner-friendly preset library
+
+Renderplus will include editable starter presets across animation, models, materials, environments, game logic, and UI. Users will be able to preview a preset, apply it safely, and continue editing the resulting native project content. Built-in starter presets are planned to work offline. See [docs/PRESET_LIBRARY_SPEC.md](docs/PRESET_LIBRARY_SPEC.md) for the product and technical specification.
+
 ## Development principles
 
 1. Make the common path discoverable for users without 3D experience.
