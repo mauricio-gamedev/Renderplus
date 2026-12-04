@@ -39,7 +39,8 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Added object renaming with whitespace trimming, non-empty fallback, and case-insensitive unique-name handling.
 - Added tests for Icosphere scene insertion, rename behavior, and material defaults.
 
-## Honest scope boundaries
+
+## 0.6 historical scope boundaries
 - The first animation implementation animates whole-object transforms. It is not bone/armature rigging, facial animation, or mesh deformation; camera keyframing was added in 0.7.0.
 - Quick Build creates primitive-based blockouts, not finished detailed or textured art.
 - PSX affine texture warping, fog, vertex wobble, low-resolution framebuffer, material/palette authoring, audio sync, shot cuts, compositing, final video rendering, GLB/glTF export, and Godot export remain future work.
@@ -54,7 +55,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Added an AI Film Director workflow using an OpenAI-compatible Chat Completions API (OpenRouter is the default endpoint).
 - The director returns a validated storyboard of 3–8 shots, each with a native environment kit, PSX palette, object-animation preset, camera move, and duration.
 - The app executes the plan through Renderplus scene, object, material, animation, and camera systems. It does not run or create source code from the model response.
-- Only the user's written prompt is sent to the configured provider; existing scene objects and project files are not uploaded by the director request.
+- The 0.7 film-plan request sent only the prompt; the 0.8 native creator also sends a limited current-scene metadata inventory. Mesh data and local project files are not uploaded.
 - API keys are encrypted using Android Keystore AES-GCM and stored in app-private preferences; the INTERNET permission is enabled.
 - Added shot storyboard selection, per-shot object visibility, film timeline playback, and persisted film metadata in scene JSON schema v7.
 - Added animated camera keyframes to animation clips and the OpenGL preview camera.
@@ -62,19 +63,40 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Added unit tests for camera interpolation, film-scene construction, shot references, and modifier render instances.
 - CI review: the initial 0.7.0 push and pull-request runs exposed a missing import for the `AnimationClip.sampleCamera` extension in the studio screen. The source now imports `scene.sampleCamera`; the latest Actions run is the validation source of truth.
 
-## Honest scope boundaries
+## 0.7.0 honest scope boundaries
 - AI Director requires a provider API key and a model account with available usage. Provider calls can incur charges. No API key is bundled.
 - The generated film is an editable storyboard and blockout, not a finished rendered short. It does not yet export final MP4, audio, or a full shot-cut sequence.
 - Camera moves are keyframed in the native timeline; full lens controls, camera rigs, depth of field, lighting rigs, and motion-blur rendering remain future work.
 - Mirror X and Array X are the first non-destructive modifiers; mesh edit mode, bevel/subdivision/boolean modifiers, UV editing, node materials, armatures, physics, compositor, and video sequencer remain future work.
 - The preview renderer remains OpenGL ES; Filament is not integrated.
 
+## 0.8.0 implementation in this increment
+- Added a discoverable AI Create entry in the editor top bar and tool shelf, with a wide creation dialog containing a visible multiline prompt, plan review, provider settings, and an explicit execute action.
+- Added a native tool catalog and executor. The model receives only registered operations and a bounded summary of current scene metadata; the app validates operations and executes them through existing Renderplus scene/editor functions. Model output is never executed as code.
+- Native actions cover primitive creation, adding resource kits, object duplication/rename/deletion, transforms, palette materials, visibility, Mirror X / Array X, existing animation presets, custom whole-object transform keyframes, and native film building.
+- Added three editable resource kits: Abandoned PSX Lab, PSX Crypt, and PSX Night Street. Existing Room, Corridor, and Forest kits remain available.
+- Custom keyframe actions write editable animation tracks with LINEAR, EASE_IN_OUT, or CONSTANT interpolation. These animate complete scene-object transforms, not bones or deformed meshes.
+- The AI request includes the user's prompt and a limited current-scene inventory (object IDs/names/types, visibility, transform/material/modifier metadata, and clip metadata). Local mesh data and project files are not uploaded.
+- Added unit tests for native tool execution, aliases, custom keyframes, safe transform bounds, deletion cleanup, unsupported-action rejection, all six resource kits, and native film construction.
+- Bumped Android app version to 0.8.0 / versionCode 8.
+
+## 0.8.0 validation
+- The previous 0.7.0 fix commit `58944d0571dd41f4ef8aacf878f5c82be547a90d` passed both push and pull-request GitHub Actions workflows; the pull-request run uploaded a debug APK artifact.
+- 0.8.0 code commit `5cbff81fb2caa39dd73353f8bc7cfedc2a1d6f51` passed both GitHub Actions runs: push `47265729939` and pull request `47265736278`. Unit tests, debug APK assembly, and artifact upload succeeded. Artifact ID: `15808697130` (`renderplus-debug-apk`). Physical-device testing of AI Create, native operations, save/reload, and provider response handling remains pending.
+
+## 0.8.0 honest scope boundaries
+- The AI operates only actions registered in NativeToolCatalog and executed by NativeToolExecutor. Unsupported or unregistered tools are rejected, and the execution report records rejected operations.
+- The kits are low-poly primitive blockouts assembled from editable scene objects, not finished detailed assets.
+- Film generation still uses Icosphere hero placeholders. Character mesh construction, armatures, skin weights, skeletal/facial animation, walk/run cycles, shape keys, and mesh deformation are not available.
+- Custom keyframes currently animate whole-object transforms. There are no UV tools, sculpt/edit topology, bevel/subdivision/boolean stack, curves, material nodes, texture painting, real light objects, physics, compositor, F-curve graph editor, audio, video sequencing, MP4 export, GLB/glTF export, or Godot export.
+- The camera tool operates the current preview camera track and is not a full lens/lighting/render pipeline.
+
 ## Exact next steps
-1. Validate 0.7.0 CI for compile, unit tests, debug APK assembly, and uploaded artifact.
-2. Install and test AI connection, provider error handling, storyboard review, native scene building, camera playback/cuts, shot switching, and project save/reload on device.
-3. Add bevel, subdivision, boolean, and curve-based modeling operations with a real modifier stack.
-4. Add object collections/hierarchy, parenting, constraints, camera/lens controls, and a graph editor for F-curves.
-5. Add lighting, texture/UV support, richer PSX material controls, fog, vertex wobble, and low-resolution render modes.
-6. Add rigging, bone animation, shape keys, and physics.
-7. Add compositing layers, audio tracks, video sequencing, final MP4 export, GLB/glTF, and Godot export.
+1. Validate 0.8.0 GitHub Actions compile, unit tests, debug APK assembly, and uploaded artifact; then test AI Create and generated scene save/reload on a physical device.
+2. Add true mesh edit mode, topology operations, bevel/subdivision/boolean modifiers, curves, and an editable modifier stack.
+3. Add object collections/hierarchy, parenting, constraints, full camera/lens controls, and F-curve Graph Editor.
+4. Add actual light objects, shadows, texture/UV tools, material nodes, fog, vertex wobble, and PSX render settings.
+5. Add mesh-based characters, armatures, skin weights, bone constraints, walk/run cycles, shape keys, and physics.
+6. Add compositing layers, audio tracks, video sequencing, and final MP4 export.
+7. Add GLB/glTF export and the planned Godot handoff.
 8. Continue game-authoring: components, visual logic, runtime, and engine handoff.
