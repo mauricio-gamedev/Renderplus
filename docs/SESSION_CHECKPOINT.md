@@ -240,3 +240,9 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Animation requests apply an editable looping PSX_IDLE transform track to up to five likely creature/character parts that do not already have keyframes. This remains whole-object transform animation, not skeletal rigging or skinning.
 - Model-authored plans remain capped at 24 operations; the executor permits 25 total to reserve one engine-generated finishing action. Added regression tests for intent detection, PSX materials, scene lights, abandoned fog, character-part keyframes and prompts that do not request finishing.
 - Preview 0.13.0 / versionCode 14 / package suffix .preview14 preserves the earlier 0.12.1 installation. OpenRouter must be configured again in Preview 0.13.0. CI and physical device rendering checks remain required.
+
+
+## 0.13.0 finalization ordering safeguard
+- Removed the engine-owned `apply_creation_finish` operation from the provider-visible tool catalog. The provider should create the scene and model operations; the app alone appends the deterministic finish pass.
+- If a model response nevertheless includes that internal action, `NativePlanIntentCompleter` removes it and appends a freshly generated finish action after all model operations. This prevents finishing from running before objects exist.
+- Added a regression test for internal-action ordering. Final CI must validate this safeguard together with the 0.13.0 changes.

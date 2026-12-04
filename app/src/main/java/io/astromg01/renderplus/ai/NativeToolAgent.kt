@@ -108,7 +108,7 @@ data class NativeCreationPlan(val title: String, val message: String, val operat
 
 internal object NativePlanIntentCompleter {
     fun complete(prompt: String, plan: NativeCreationPlan): NativeCreationPlan {
-        if (plan.operations.any { it.tool == "apply_creation_finish" }) return plan
+        val modelOperations = plan.operations.filterNot { it.tool == "apply_creation_finish" }
         val normalized = Normalizer.normalize(prompt, Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
             .lowercase()
@@ -118,7 +118,9 @@ internal object NativePlanIntentCompleter {
         val wantsLighting = containsAny("ilumin", "luz", "lighting", "light", "bright")
         val wantsAbandonedMood = containsAny("abandon", "ruin", "decad", "deserted", "desolate")
         val wantsAnimation = containsAny("anim", "movimento", "moving", "walk", "run", "idle")
-        if (!wantsPsx && !wantsLighting && !wantsAbandonedMood && !wantsAnimation) return plan
+        if (!wantsPsx && !wantsLighting && !wantsAbandonedMood && !wantsAnimation) {
+            return plan.copy(operations = modelOperations)
+        }
 
         val finish = NativeToolAction(
             tool = "apply_creation_finish",
@@ -134,7 +136,7 @@ internal object NativePlanIntentCompleter {
             vertexWobbleValue = if (wantsPsx) 0.018f else null,
             animation = if (wantsAnimation) "PSX_IDLE" else null
         )
-        return plan.copy(operations = plan.operations + finish)
+        return plan.copy(operations = modelOperations + finish)
     }
 }
 data class NativeExecutionResult(
@@ -175,7 +177,6 @@ object NativeToolCatalog {
         appendLine("set_camera_keyframe(arguments: clipId?, frame, yaw?, pitch?, distance?, targetX?, targetY?, targetZ?, interpolation?). Writes an actual editable preview-camera keyframe.")
         appendLine("configure_animation_clip(arguments: clipId?, fps?, startFrame?, endFrame?, loop?). Sets the real timeline frame range, playback speed and looping.")
         appendLine("delete_object(arguments: target). Removes an editable object and cleans its animation/storyboard references.")
-        appendLine("apply_creation_finish(arguments: preset?, texturePreset?, shaderPreset?, lightType?, ambientColor?, ambientStrength?, fogEnabled?, fogColor?, fogDensity?, vertexWobble?, animation?). Internal native finish action: use existing material, lighting, render and timeline systems on objects created by this plan.")
         appendLine("build_film(arguments: title, logline, shots). shots=3..8; each shot has title, description, durationSeconds 3..12, environment, palette, animation, cameraMove. environment=" + SceneResourcePreset.values().joinToString { it.name } + "; palette=" + SceneMaterialPreset.values().joinToString { it.name } + "; animation=" + AnimationPreset.values().joinToString { it.name } + "; cameraMove=" + CameraMovePreset.values().joinToString { it.name } + ".")
         appendLine("All actions operate on the current Renderplus scene. target can be an object ID/name from the scene inventory or a ref alias created earlier. Never invent tools or claim unsupported features.")
     }

@@ -768,4 +768,22 @@ class NativeToolAgentTest {
         assertEquals(plan.operations, completed.operations)
     }
 
+
+    @Test
+    fun modelSuppliedInternalFinishActionIsReplacedAndMovedToTheEnd() {
+        val plan = NativeCreationPlan(
+            "PSX creature",
+            "",
+            listOf(
+                NativeToolAction(tool = "apply_creation_finish"),
+                NativeToolAction(tool = "create_primitive", primitive = "ICOSPHERE", name = "CreatureHead")
+            )
+        )
+        val completed = NativePlanIntentCompleter.complete("create a PSX animated creature", plan)
+        assertEquals("create_primitive", completed.operations.first().tool)
+        assertEquals("apply_creation_finish", completed.operations.last().tool)
+        assertEquals(2, completed.operations.size)
+        assertEquals("PSX_DITHER", completed.operations.last().shaderPreset)
+    }
+
 }
