@@ -3,12 +3,19 @@ package io.astromg01.renderplus.ai
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class NativeProviderPayload(
+    val content: String,
+    val finishReason: String?
+)
+
 internal object NativePlanJsonParser {
-    fun providerContent(responseText: String): String {
+    fun providerContent(responseText: String): String = providerPayload(responseText).content
+
+    fun providerPayload(responseText: String): NativeProviderPayload {
         val responseTextTrimmed = responseText.trim().removePrefix("\uFEFF")
         if (!responseTextTrimmed.startsWith("{")) {
             throw IllegalStateException(
-                "The provider response was not a JSON object (it may be null or another value). Check the selected model and endpoint."
+                "The provider response was not a JSON object. Check the selected model and endpoint."
             )
         }
         val response = runCatching { JSONObject(responseTextTrimmed) }
@@ -19,10 +26,11 @@ internal object NativePlanJsonParser {
         }
         val choices = response.opt("choices") as? JSONArray
             ?: throw IllegalStateException("The provider response has no choices array. Check model compatibility with chat completions.")
-        val message = (0 until choices.length())
+        val choice = (0 until choices.length())
             .mapNotNull { choices.opt(it) as? JSONObject }
-            .firstNotNullOfOrNull { it.opt("message") as? JSONObject }
+            .firstOrNull { it.opt("message") is JSONObject }
             ?: throw IllegalStateException("The provider returned no assistant message.")
+        val message = choice.opt("message") as JSONObject
         val content = when (val value = message.opt("content")) {
             is String -> value
             is JSONObject -> value.toString()
@@ -30,16 +38,33 @@ internal object NativePlanJsonParser {
                 for (index in 0 until value.length()) {
                     when (val part = value.opt(index)) {
                         is String -> append(part)
-                        is JSONObject -> part.stringOrNull("text")?.let(::append)
+                        is JSONObject -> {
+                            part.stringOrNull("text")?.let(::append)
+                            if (part.opt("text") == null) {
+                                when (val jsonPart = part.opt("json")) {
+                                    is JSONObject -> append(jsonPart.toString())
+                                    is String -> append(jsonPart)
+                                }
+                            }
+                        }
                     }
                 }
             }
-            else -> (message.opt("parsed") as? JSONObject)?.toString().orEmpty()
+            else -> when (val parsed = message.opt("parsed")) {
+                is JSONObject -> parsed.toString()
+                is String -> parsed
+                else -> ""
+            }
         }
         require(content.isNotBlank() && content.trim() != "null") {
-            "The model returned an empty or null response instead of a JSON creation plan. Try again or use a model with structured JSON output."
+            val refusal = message.stringOrNull("refusal")
+            refusal?.let { "The model declined the creation request: " + it.take(240) }
+                ?: "The model returned an empty response instead of a JSON creation plan. Try again or use a model with structured JSON output."
         }
-        return content
+        return NativeProviderPayload(
+            content = content,
+            finishReason = choice.stringOrNull("finish_reason")
+        )
     }
 
     fun parsePlan(content: String): NativeCreationPlan {

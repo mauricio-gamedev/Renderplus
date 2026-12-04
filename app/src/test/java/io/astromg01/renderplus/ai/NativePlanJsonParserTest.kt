@@ -109,4 +109,19 @@ class NativePlanJsonParserTest {
         assertEquals(listOf(0, 2, 5), plan.operations.single().faceIndices)
     }
 
+
+    @Test
+    fun incompleteJsonReportsTruncationInsteadOfGenericConversionFailure() {
+        val error = runCatching {
+            NativePlanJsonParser.parsePlan("""{"title":"Cut off","operations":[{"tool":"create_primitive"}""")
+        }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("incomplete JSON object"))
+    }
+
+    @Test
+    fun providerPayloadPreservesFinishReasonForOutputLimitDiagnostics() {
+        val response = """{"choices":[{"finish_reason":"length","message":{"content":"{\"title\":\"partial\",\"operations\":["}}]}"""
+        val payload = NativePlanJsonParser.providerPayload(response)
+        assertEquals("length", payload.finishReason)
+    }
 }

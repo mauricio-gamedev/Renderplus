@@ -214,3 +214,13 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 7. Add physics/simulation with deterministic preview bake/cache.
 8. Add shadow mapping, volumetric lighting, compositing, audio/video sequencing, final MP4 export and render presets.
 9. Add GLB/glTF import/export and the planned Godot handoff; then continue game-authoring components, visual logic and runtime.
+
+
+## 0.12.1 provider-response truncation correction
+- Physical Preview 0.12 testing reproduced a failure before execution: the UI displayed "The model returned an incomplete JSON object. Retry the plan." The provider connection was successful, but the model completion content was cut off before the JSON object closed.
+- The previous 0.12 null-safe parser handled literal JSON null and optional fields, but it did not retry truncated completions or preserve OpenAI-compatible finish_reason metadata. A valid provider connection check only verifies /models; it does not prove a model can complete a structured creation plan.
+- NativePlanJsonParser.providerPayload now returns assistant content and provider finish_reason, supports object/string/array content parts and parsed-object fallbacks, and surfaces refusal text where available.
+- Native plan requests explicitly disable streaming, request a larger completion budget, and keep JSON mode enabled. If the response is empty, malformed, truncated, or fails native-plan validation, the AI Creator retries once with a compact plan prompt (maximum 16 actions) and a larger completion budget.
+- If the retry also fails, the user sees both validation failures and the provider finish reason; finish_reason=length is identified as output-token exhaustion instead of a generic JSON error.
+- Added regression tests for incomplete JSON diagnostics and finish-reason preservation. GitHub Actions validation for this correction is pending; no new APK is considered available until tests, build, and artifact upload pass.
+- The retry intentionally does not execute partial JSON. Only a fully parsed and validated native action plan can enable EXECUTE.

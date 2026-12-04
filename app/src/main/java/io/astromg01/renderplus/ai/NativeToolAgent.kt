@@ -173,7 +173,7 @@ object AiNativeCreator {
             For custom camera motion, use set_camera_keyframe several times with increasing frames.
             For atmospheric scenes, configure coherent procedural materials on focal surfaces and add directional, point or spot lights as appropriate. Use restrained distance fog when it fits the request. Procedural textures are not imported image textures; never claim image painting, authored UV unwrapping or full material-node graphs.
             For ordinary animation requests (not short films), create an environment or scene objects first, animate multiple meaningful props with editable keyframes, and include camera keyframes when the user asks for camera movement.
-            Use build_film only when the user explicitly asks for a short film, movie, screenplay sequence or storyboard. A build_film operation must come first; after it creates the shot blockouts, continue with configure_material actions for focal objects, add_light/update_light, configure_render_settings, and additional object/camera keyframes. Do not stop at untextured blockouts when the user requests a polished short.
+            Use build_film only when the user explicitly asks for a short film, movie, screenplay sequence or storyboard. A build_film operation must come first; after it creates the shot blockouts, continue with configure_material actions for focal objects, add_light, configure_render_settings and additional object/camera keyframes.
             Never return more than 24 operations.
             Return strict JSON only:
             {
@@ -187,10 +187,77 @@ object AiNativeCreator {
             Native tool catalog:
         """.trimIndent() + "\n" + NativeToolCatalog.describeForModel()
 
+        onProgress("Preparing the scene inventory and native tools")
+        val firstResponse = requestPlan(settings, systemPrompt, prompt, scene, maxTokens = 7_000, onProgress = onProgress)
+        var firstPayload: NativeProviderPayload? = null
+        val firstPlan = runCatching {
+            firstPayload = NativePlanJsonParser.providerPayload(firstResponse)
+            NativePlanJsonParser.parsePlan(firstPayload!!.content)
+        }
+        if (firstPlan.isSuccess) {
+            return firstPlan.getOrThrow().also { onProgress("Plan validated: " + it.operations.size + " native operations") }
+        }
+
+        val firstError = firstPlan.exceptionOrNull() ?: IllegalStateException("The provider returned an unreadable plan.")
+        if (!isRetryablePlanOutputError(firstError)) throw firstError
+
+        onProgress("The provider response was incomplete. Retrying once with a shorter JSON plan.")
+        val compactRetryPrompt = systemPrompt + """
+
+            IMPORTANT RETRY:
+            The previous output was cut off or did not follow the JSON contract. Return one complete, compact JSON object.
+            Use at most 16 operations and only the required arguments for each operation. Keep title under 60 characters and message under 140 characters.
+            Do not include markdown, code fences, commentary, explanations outside the JSON, or duplicate actions.
+            Prioritize the requested subject, environment, materials, lights and a simple editable motion. Never invent unsupported tools.
+            The operations array and the final closing braces must be present. Finish the complete JSON object.
+        """.trimIndent()
+        val retryResponse = try {
+            requestPlan(settings, compactRetryPrompt, prompt, scene, maxTokens = 9_000, onProgress = onProgress)
+        } catch (retryRequestError: Exception) {
+            throw IllegalStateException(
+                "The first plan was incomplete (" + (firstError.message ?: "invalid JSON") +
+                    "). The automatic retry could not reach the provider: " +
+                    (retryRequestError.message ?: "request failed")
+            )
+        }
+
+        var retryPayload: NativeProviderPayload? = null
+        val retryPlan = runCatching {
+            retryPayload = NativePlanJsonParser.providerPayload(retryResponse)
+            NativePlanJsonParser.parsePlan(retryPayload!!.content)
+        }
+        if (retryPlan.isSuccess) {
+            return retryPlan.getOrThrow().also { onProgress("Plan validated after automatic retry: " + it.operations.size + " native operations") }
+        }
+
+        val retryError = retryPlan.exceptionOrNull() ?: IllegalStateException("The provider returned an unreadable plan.")
+        val finishReason = retryPayload?.finishReason
+        val finishDetail = if (finishReason.equals("length", ignoreCase = true)) {
+            " The provider reported finish_reason=length, which means its output token limit was reached."
+        } else {
+            finishReason?.let { " Provider finish reason: " + it + "." }.orEmpty()
+        }
+        throw IllegalStateException(
+            "Renderplus could not obtain a complete creation plan after one automatic retry. " +
+                "First response: " + (firstError.message ?: "invalid JSON").take(180) +
+                ". Retry response: " + (retryError.message ?: "invalid JSON").take(180) + "." +
+                finishDetail + " Check the selected model's output-token limit or try a model with reliable JSON mode."
+        )
+    }
+
+    private fun requestPlan(
+        settings: AiConnectionSettings,
+        systemPrompt: String,
+        prompt: String,
+        scene: SceneDocument,
+        maxTokens: Int,
+        onProgress: (String) -> Unit
+    ): String {
         val body = JSONObject()
             .put("model", settings.model)
-            .put("temperature", 0.2)
-            .put("max_tokens", 5_000)
+            .put("temperature", 0.1)
+            .put("max_tokens", maxTokens)
+            .put("stream", false)
             .put("response_format", JSONObject().put("type", "json_object"))
             .put("messages", JSONArray()
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -203,9 +270,7 @@ object AiNativeCreator {
                 ))
             )
 
-        onProgress("Preparing the scene inventory and native tools")
         val connection = URL(settings.baseUrl.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection
-        val responseText: String
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 20_000
@@ -221,18 +286,28 @@ object AiNativeCreator {
             onProgress("Waiting for the model to prepare native operations")
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) throw IllegalStateException(apiError(code, responseText))
+            return responseText
         } finally {
             connection.disconnect()
         }
+    }
 
-        onProgress("Reading the provider response")
-        val content = NativePlanJsonParser.providerContent(responseText)
-        onProgress("Validating JSON and native operations")
-        return NativePlanJsonParser.parsePlan(content).also { plan ->
-            onProgress("Plan validated: " + plan.operations.size + " native operations")
-        }
+    private fun isRetryablePlanOutputError(error: Throwable): Boolean {
+        val message = error.message.orEmpty().lowercase()
+        return listOf(
+            "incomplete json",
+            "invalid json",
+            "no valid operations array",
+            "no usable native actions",
+            "empty or null response",
+            "empty action list",
+            "between 1 and",
+            "missing its tool name",
+            "not a json object",
+            "json null or another non-object"
+        ).any(message::contains)
     }
 
     private fun sceneSummary(scene: SceneDocument): JSONObject {
