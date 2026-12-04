@@ -52,4 +52,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    // Use the real JSON implementation in local JVM tests instead of Android's mocked org.json stubs.
+    testImplementation("org.json:json:20260814")
 }
