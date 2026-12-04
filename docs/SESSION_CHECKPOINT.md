@@ -230,3 +230,13 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - App version is 0.12.1 with versionCode 13.
 - Debug package suffix is .preview13 and app label is Renderplus Preview 0.12.1. This installs side-by-side with Preview 0.12, preserving that installation's local projects and OpenRouter credentials.
 - Configure the OpenRouter connection again in Preview 0.12.1 because the new package has isolated app storage.
+
+
+## 0.13.0 deterministic creation finishing
+- Physical Preview 0.12.1 testing confirmed the provider response was valid and native object creation executed (19 objects and a playing animation preview), but the model omitted requested PSX materials and meaningful additional scene lighting. The old system prompt only recommended these actions; it did not validate or enforce them.
+- Added `NativePlanIntentCompleter`: prompts mentioning PSX/retro/pixel style, lighting, abandoned/ruined atmosphere or animation receive one internal native `apply_creation_finish` action after the model's plan.
+- The finishing action affects only objects created by the current plan and uses the existing material, lighting, render-settings and animation systems. PSX style applies the built-in PSX_DITHER shader, procedural UV patterns selected by object name (PSX_CHECKER/FABRIC/STONE/GRIME/RUST), restrained vertex wobble and muted per-part colors only where the material is still default white.
+- Lighting requests ensure at least three enabled real scene lights within the four-light renderer limit, adding a warm spotlight and cool point fill as needed, and raise ambient contribution. Abandoned/ruined requests enable restrained fog.
+- Animation requests apply an editable looping PSX_IDLE transform track to up to five likely creature/character parts that do not already have keyframes. This remains whole-object transform animation, not skeletal rigging or skinning.
+- Model-authored plans remain capped at 24 operations; the executor permits 25 total to reserve one engine-generated finishing action. Added regression tests for intent detection, PSX materials, scene lights, abandoned fog, character-part keyframes and prompts that do not request finishing.
+- Preview 0.13.0 / versionCode 14 / package suffix .preview14 preserves the earlier 0.12.1 installation. OpenRouter must be configured again in Preview 0.13.0. CI and physical device rendering checks remain required.

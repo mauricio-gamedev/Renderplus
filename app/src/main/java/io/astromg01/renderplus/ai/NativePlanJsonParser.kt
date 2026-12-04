@@ -78,8 +78,8 @@ internal object NativePlanJsonParser {
             .getOrElse { throw IllegalArgumentException("The AI returned invalid JSON: " + (it.message ?: "parse failed")) }
         val array = root.opt("operations") as? JSONArray
             ?: throw IllegalStateException("The model response has no valid operations array. Ask it to return native operations as JSON.")
-        require(array.length() in 1..NativeToolCatalog.MAX_ACTIONS) {
-            "The AI must return between 1 and " + NativeToolCatalog.MAX_ACTIONS + " native operations."
+        require(array.length() in 1..NativeToolCatalog.MAX_MODEL_ACTIONS) {
+            "The AI must return between 1 and " + NativeToolCatalog.MAX_MODEL_ACTIONS + " native operations."
         }
         val operations = buildList {
             for (index in 0 until array.length()) {

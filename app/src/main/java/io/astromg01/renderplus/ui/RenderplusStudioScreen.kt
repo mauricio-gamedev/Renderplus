@@ -685,7 +685,7 @@ fun RenderplusStudioScreen() {
                             directorBusy = true
                             directorBusyMode = "EXECUTING"
                             directorProgressCurrent = 0
-                            directorProgressTotal = plan.operations.size.coerceAtMost(24)
+                            directorProgressTotal = plan.operations.size.coerceAtMost(25)
                             directorProgressDetail = "Starting native editor tools"
                             directorStatus = "Executing the native creation plan…"
                             try {

@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
 
 data class NativeFilmShotSpec(
     val title: String,
@@ -98,11 +99,44 @@ data class NativeToolAction(
         "configure_animation_clip" -> "Configure timeline clip " + (clipId ?: "active")
         "delete_object" -> "Delete " + (target ?: "object")
         "build_film" -> "Build film: " + (title ?: "untitled") + " (" + shots.size + " shots)"
+        "apply_creation_finish" -> "Apply requested visual finish, lighting and motion to created objects"
         else -> "Unsupported native tool: " + tool
     }
 }
 
 data class NativeCreationPlan(val title: String, val message: String, val operations: List<NativeToolAction>)
+
+internal object NativePlanIntentCompleter {
+    fun complete(prompt: String, plan: NativeCreationPlan): NativeCreationPlan {
+        if (plan.operations.any { it.tool == "apply_creation_finish" }) return plan
+        val normalized = Normalizer.normalize(prompt, Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase()
+        fun containsAny(vararg terms: String): Boolean = terms.any(normalized::contains)
+
+        val wantsPsx = containsAny("psx", "ps1", "playstation 1", "pixel art", "pixelado", "retro")
+        val wantsLighting = containsAny("ilumin", "luz", "lighting", "light", "bright")
+        val wantsAbandonedMood = containsAny("abandon", "ruin", "decad", "deserted", "desolate")
+        val wantsAnimation = containsAny("anim", "movimento", "moving", "walk", "run", "idle")
+        if (!wantsPsx && !wantsLighting && !wantsAbandonedMood && !wantsAnimation) return plan
+
+        val finish = NativeToolAction(
+            tool = "apply_creation_finish",
+            preset = if (wantsAbandonedMood) "ABANDONED" else null,
+            texturePreset = if (wantsPsx) "PSX_CHECKER" else null,
+            shaderPreset = if (wantsPsx) "PSX_DITHER" else null,
+            lightType = if (wantsLighting) "SPOT" else null,
+            ambientColor = if (wantsLighting) "#A3B4D1" else null,
+            ambientStrength = if (wantsLighting) 0.38f else null,
+            fogEnabled = if (wantsAbandonedMood) true else null,
+            fogColor = if (wantsAbandonedMood) "#222B3B" else null,
+            fogDensity = if (wantsAbandonedMood) 0.028f else null,
+            vertexWobbleValue = if (wantsPsx) 0.018f else null,
+            animation = if (wantsAnimation) "PSX_IDLE" else null
+        )
+        return plan.copy(operations = plan.operations + finish)
+    }
+}
 data class NativeExecutionResult(
     val document: SceneDocument,
     val selectedObjectId: String?,
@@ -112,7 +146,8 @@ data class NativeExecutionResult(
 )
 
 object NativeToolCatalog {
-    const val MAX_ACTIONS = 24
+    const val MAX_MODEL_ACTIONS = 24
+    const val MAX_ACTIONS = 25
 
     fun describeForModel(): String = buildString {
         appendLine("NATIVE TOOLS IMPLEMENTED IN RENDERPLUS:")
@@ -140,6 +175,7 @@ object NativeToolCatalog {
         appendLine("set_camera_keyframe(arguments: clipId?, frame, yaw?, pitch?, distance?, targetX?, targetY?, targetZ?, interpolation?). Writes an actual editable preview-camera keyframe.")
         appendLine("configure_animation_clip(arguments: clipId?, fps?, startFrame?, endFrame?, loop?). Sets the real timeline frame range, playback speed and looping.")
         appendLine("delete_object(arguments: target). Removes an editable object and cleans its animation/storyboard references.")
+        appendLine("apply_creation_finish(arguments: preset?, texturePreset?, shaderPreset?, lightType?, ambientColor?, ambientStrength?, fogEnabled?, fogColor?, fogDensity?, vertexWobble?, animation?). Internal native finish action: use existing material, lighting, render and timeline systems on objects created by this plan.")
         appendLine("build_film(arguments: title, logline, shots). shots=3..8; each shot has title, description, durationSeconds 3..12, environment, palette, animation, cameraMove. environment=" + SceneResourcePreset.values().joinToString { it.name } + "; palette=" + SceneMaterialPreset.values().joinToString { it.name } + "; animation=" + AnimationPreset.values().joinToString { it.name } + "; cameraMove=" + CameraMovePreset.values().joinToString { it.name } + ".")
         appendLine("All actions operate on the current Renderplus scene. target can be an object ID/name from the scene inventory or a ref alias created earlier. Never invent tools or claim unsupported features.")
     }
@@ -192,7 +228,7 @@ object AiNativeCreator {
         var firstPayload: NativeProviderPayload? = null
         val firstPlan = runCatching {
             firstPayload = NativePlanJsonParser.providerPayload(firstResponse)
-            NativePlanJsonParser.parsePlan(firstPayload!!.content)
+            NativePlanIntentCompleter.complete(prompt, NativePlanJsonParser.parsePlan(firstPayload!!.content))
         }
         if (firstPlan.isSuccess) {
             return firstPlan.getOrThrow().also { onProgress("Plan validated: " + it.operations.size + " native operations") }
@@ -224,7 +260,7 @@ object AiNativeCreator {
         var retryPayload: NativeProviderPayload? = null
         val retryPlan = runCatching {
             retryPayload = NativePlanJsonParser.providerPayload(retryResponse)
-            NativePlanJsonParser.parsePlan(retryPayload!!.content)
+            NativePlanIntentCompleter.complete(prompt, NativePlanJsonParser.parsePlan(retryPayload!!.content))
         }
         if (retryPlan.isSuccess) {
             return retryPlan.getOrThrow().also { onProgress("Plan validated after automatic retry: " + it.operations.size + " native operations") }
@@ -507,6 +543,7 @@ object NativeToolExecutor {
         var selectedId: String? = null
         var activeClipId = preferredClipId?.takeIf { id -> source.animations.any { it.id == id } }
         val aliases = mutableMapOf<String, String>()
+        val createdObjectIds = linkedSetOf<String>()
         val errors = mutableListOf<String>()
         var applied = 0
 
@@ -519,6 +556,7 @@ object NativeToolExecutor {
                         val before = working.objects.map { it.id }.toSet()
                         working = working.addPrimitive(type)
                         val created = working.objects.lastOrNull { it.id !in before } ?: error("Native primitive creation failed.")
+                        createdObjectIds += created.id
                         working = applyTransform(working, created.id, action)
                         if (!action.name.isNullOrBlank()) working = working.renameObject(created.id, action.name)
                         if (action.preset != null) {
@@ -533,6 +571,7 @@ object NativeToolExecutor {
                         val before = working.objects.map { it.id }.toSet()
                         working = working.addResourcePreset(preset)
                         val created = working.objects.filter { it.id !in before }
+                        createdObjectIds += created.map { it.id }
                         if (created.isNotEmpty() && selectedId == null) selectedId = created.first().id
                         action.reference?.takeIf { it.isNotBlank() }?.let { alias ->
                             created.forEach { part -> aliases["$alias/${part.name}"] = part.id }
@@ -544,6 +583,7 @@ object NativeToolExecutor {
                         val before = working.objects.map { it.id }.toSet()
                         working = working.duplicateObject(targetId)
                         val created = working.objects.lastOrNull { it.id !in before } ?: error("Unable to duplicate the target.")
+                        createdObjectIds += created.id
                         action.reference?.let { aliases[it] = created.id }
                         if (selectedId == null) selectedId = created.id
                     }
@@ -819,9 +859,113 @@ object NativeToolExecutor {
                         activeClipId = resolvedClip
                         selectedId = id
                     }
+                    "apply_creation_finish" -> {
+                        val newObjects = working.objects.filter { it.id in createdObjectIds }
+                        val abandonedMood = action.preset?.equals("ABANDONED", ignoreCase = true) == true
+                        val psxStyle = action.shaderPreset?.equals("PSX_DITHER", ignoreCase = true) == true ||
+                            action.texturePreset?.equals("PSX_CHECKER", ignoreCase = true) == true
+
+                        if (psxStyle || abandonedMood) {
+                            newObjects.forEach { created ->
+                                working = working.updateObject(created.id) { item ->
+                                    val texture = if (item.texturePreset != SceneTexturePreset.NONE) {
+                                        item.texturePreset
+                                    } else {
+                                        creationTextureFor(item.name, abandonedMood)
+                                    }
+                                    val shader = if (item.shaderPreset == SceneShaderPreset.STANDARD && psxStyle) {
+                                        SceneShaderPreset.PSX_DITHER
+                                    } else {
+                                        item.shaderPreset
+                                    }
+                                    item.copy(
+                                        materialColor = if (item.materialColor.equals("#FFFFFF", ignoreCase = true)) {
+                                            creationColorFor(item.name, abandonedMood)
+                                        } else item.materialColor,
+                                        texturePreset = texture,
+                                        textureScale = if (item.texturePreset == SceneTexturePreset.NONE) 6.5f else item.textureScale,
+                                        textureStrength = if (item.texturePreset == SceneTexturePreset.NONE) 0.48f else item.textureStrength,
+                                        shaderPreset = shader,
+                                        roughness = if (abandonedMood) maxOf(item.roughness, 0.88f) else item.roughness,
+                                        vertexWobble = maxOf(item.vertexWobble, action.vertexWobbleValue ?: 0f)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (action.lightType != null) {
+                            val bounds = newObjects
+                            val centerX = bounds.map { it.x }.average().takeIf { it.isFinite() }?.toFloat() ?: 0f
+                            val centerZ = bounds.map { it.z }.average().takeIf { it.isFinite() }?.toFloat() ?: 0f
+                            val topY = bounds.maxOfOrNull { it.y + it.scale * maxOf(it.scaleX, it.scaleY, it.scaleZ) } ?: 1.5f
+                            var nextLightIndex = 0
+                            while (working.lights.count { it.enabled } < 3 && working.lights.count { it.enabled } < 4) {
+                                val type = if (nextLightIndex == 0) SceneLightType.SPOT else SceneLightType.POINT
+                                val lightName = if (type == SceneLightType.SPOT) "AI Mood Key" else "AI Mood Fill"
+                                working = working.addLight(type, lightName)
+                                val createdLight = working.lights.last()
+                                working = working.updateLight(createdLight.id) { light ->
+                                    if (type == SceneLightType.SPOT) {
+                                        light.copy(
+                                            x = centerX - 3f, y = topY + 4f, z = centerZ + 2.5f,
+                                            directionX = 0.35f, directionY = -1f, directionZ = -0.25f,
+                                            color = "#F2C58B", intensity = 2.8f, range = 20f,
+                                            innerConeDegrees = 20f, outerConeDegrees = 38f, enabled = true
+                                        )
+                                    } else {
+                                        light.copy(
+                                            x = centerX + 3f, y = topY + 1.5f, z = centerZ - 2f,
+                                            color = "#829FFF", intensity = 1.7f, range = 16f, enabled = true
+                                        )
+                                    }
+                                }
+                                nextLightIndex++
+                            }
+                        }
+
+                        if (action.ambientStrength != null || action.fogEnabled != null || action.vertexWobbleValue != null) {
+                            val current = working.renderSettings
+                            working = working.withRenderSettings(
+                                current.copy(
+                                    ambientColor = action.ambientColor ?: current.ambientColor,
+                                    ambientStrength = action.ambientStrength?.coerceIn(0f, 1f) ?: current.ambientStrength,
+                                    fogEnabled = action.fogEnabled ?: current.fogEnabled,
+                                    fogColor = action.fogColor ?: current.fogColor,
+                                    fogDensity = action.fogDensity?.coerceIn(0f, 0.25f) ?: current.fogDensity,
+                                    vertexWobble = maxOf(current.vertexWobble, action.vertexWobbleValue ?: 0f)
+                                )
+                            )
+                        }
+
+                        val requestedAnimation = action.animation?.let { enumValue<AnimationPreset>(it, "finishing animation") }
+                        if (requestedAnimation != null && newObjects.isNotEmpty()) {
+                            if (activeClipId == null) {
+                                working = working.addAnimationClip()
+                                activeClipId = working.animations.lastOrNull()?.id
+                            }
+                            val clipId = activeClipId
+                                ?: working.animations.firstOrNull()?.id
+                                ?: error("No animation clip is available for the finishing pass.")
+                            val namedSubjects = newObjects.filter { isLikelyAnimatedSubject(it.name) }
+                            val candidates = (namedSubjects.ifEmpty {
+                                newObjects.filterNot { isEnvironmentPart(it.name) }.take(4).ifEmpty { newObjects.take(1) }
+                            }).take(5)
+                            candidates.forEach { item ->
+                                val alreadyAnimated = working.animations
+                                    .firstOrNull { it.id == clipId }
+                                    ?.keyframes
+                                    ?.any { it.objectId == item.id } == true
+                                if (!alreadyAnimated) {
+                                    working = working.applyAnimationPreset(clipId, item.id, requestedAnimation)
+                                }
+                            }
+                        }
+                    }
                     "build_film" -> {
+                        val before = working.objects.map { it.id }.toSet()
                         val result = FilmSceneBuilder.build(working, buildFilm(action))
                         working = result.document
+                        createdObjectIds += working.objects.filter { it.id !in before }.map { it.id }
                         activeClipId = result.animationClipId
                         selectedId = result.firstSelectedObjectId ?: selectedId
                     }
@@ -847,6 +991,43 @@ object NativeToolExecutor {
             appliedActions = applied,
             report = report
         )
+    }
+
+    private fun isLikelyAnimatedSubject(name: String): Boolean {
+        val value = name.lowercase()
+        return listOf("kitten", "kit", "cat", "gat", "character", "creature", "animal", "body", "head", "tail", "paw", "ear", "leg", "torso", "face")
+            .any(value::contains)
+    }
+
+    private fun isEnvironmentPart(name: String): Boolean {
+        val value = name.lowercase()
+        return listOf("floor", "wall", "ground", "road", "tree", "pillar", "stone", "ceiling", "beam", "pipe", "console", "server", "building", "sidewalk")
+            .any(value::contains)
+    }
+
+    private fun creationTextureFor(name: String, abandoned: Boolean): SceneTexturePreset {
+        val value = name.lowercase()
+        return when {
+            listOf("pipe", "metal", "server", "console", "reactor", "rail", "machine").any(value::contains) -> SceneTexturePreset.RUST
+            listOf("stone", "pillar", "sarcophagus", "crypt").any(value::contains) -> SceneTexturePreset.STONE
+            abandoned && listOf("wall", "floor", "ground", "road", "building").any(value::contains) -> SceneTexturePreset.GRIME
+            listOf("fabric", "cloth", "coat", "shirt").any(value::contains) -> SceneTexturePreset.FABRIC
+            else -> SceneTexturePreset.PSX_CHECKER
+        }
+    }
+
+    private fun creationColorFor(name: String, abandoned: Boolean): String {
+        val value = name.lowercase()
+        return when {
+            listOf("eye", "pupil").any(value::contains) -> "#24212B"
+            listOf("nose", "inner ear", "paw").any(value::contains) -> "#A96F79"
+            listOf("kitten", "kit", "cat", "gat", "fur", "head", "body", "tail", "ear").any(value::contains) -> "#8C745F"
+            listOf("pipe", "metal", "server", "console", "reactor", "rail", "machine").any(value::contains) -> "#555B65"
+            listOf("floor", "ground", "road").any(value::contains) -> if (abandoned) "#373B45" else "#55545A"
+            listOf("wall", "building", "ceiling").any(value::contains) -> if (abandoned) "#50505C" else "#696A73"
+            listOf("stone", "pillar", "sarcophagus", "crypt").any(value::contains) -> "#686A70"
+            else -> if (abandoned) "#77736F" else "#89858B"
+        }
     }
 
     private fun applyTransform(source: SceneDocument, id: String, action: NativeToolAction): SceneDocument =

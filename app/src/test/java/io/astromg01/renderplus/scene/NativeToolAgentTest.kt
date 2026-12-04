@@ -3,6 +3,7 @@ package io.astromg01.renderplus.scene
 import io.astromg01.renderplus.ai.NativeCreationPlan
 import io.astromg01.renderplus.ai.NativeFilmShotSpec
 import io.astromg01.renderplus.ai.NativeToolAction
+import io.astromg01.renderplus.ai.NativePlanIntentCompleter
 import io.astromg01.renderplus.ai.NativeToolExecutor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -682,6 +683,89 @@ class NativeToolAgentTest {
         assertEquals(1, mesh?.selectedFaces?.size)
         assertTrue(mesh!!.vertices.size > 8)
         assertEquals(10, mesh.faces.size)
+    }
+
+
+    @Test
+    fun requestedPsxLightingAnimationAndAbandonedMoodAlwaysAddNativeFinishAction() {
+        val original = NativeCreationPlan(
+            title = "Abandoned kitten",
+            message = "Create the scene.",
+            operations = listOf(
+                NativeToolAction(tool = "add_resource_kit", preset = "PSX_CRYPT", reference = "crypt"),
+                NativeToolAction(tool = "create_primitive", primitive = "ICOSPHERE", name = "KittenHead", reference = "kittenHead")
+            )
+        )
+        val completed = NativePlanIntentCompleter.complete(
+            "crie um gatinho poligonal com gráfico psx animado ambiente iluminado e abandonado",
+            original
+        )
+        val finish = completed.operations.last()
+        assertEquals(original.operations.size + 1, completed.operations.size)
+        assertEquals("apply_creation_finish", finish.tool)
+        assertEquals("PSX_DITHER", finish.shaderPreset)
+        assertEquals("SPOT", finish.lightType)
+        assertEquals(true, finish.fogEnabled)
+        assertEquals("PSX_IDLE", finish.animation)
+    }
+
+    @Test
+    fun creationFinishAppliesPsxSurfacesLightsFogAndAnimationToCreatedObjects() {
+        val source = SceneDocument.starter()
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Abandoned PSX kitten",
+                message = "Complete the scene with PSX finish.",
+                operations = listOf(
+                    NativeToolAction(tool = "add_resource_kit", preset = "PSX_CRYPT", reference = "crypt"),
+                    NativeToolAction(tool = "create_primitive", reference = "kittenBody", primitive = "CAPSULE", name = "KittenBody", x = 0f, y = 0.8f, z = 0f),
+                    NativeToolAction(tool = "create_primitive", reference = "kittenHead", primitive = "ICOSPHERE", name = "KittenHead", x = 0f, y = 1.45f, z = 0f),
+                    NativeToolAction(tool = "create_primitive", reference = "kittenTail", primitive = "CONE", name = "KittenTail", x = 0.4f, y = 0.8f, z = -0.5f),
+                    NativeToolAction(
+                        tool = "apply_creation_finish",
+                        preset = "ABANDONED",
+                        texturePreset = "PSX_CHECKER",
+                        shaderPreset = "PSX_DITHER",
+                        lightType = "SPOT",
+                        ambientColor = "#A3B4D1",
+                        ambientStrength = 0.38f,
+                        fogEnabled = true,
+                        fogColor = "#222B3B",
+                        fogDensity = 0.028f,
+                        vertexWobbleValue = 0.018f,
+                        animation = "PSX_IDLE"
+                    )
+                )
+            ),
+            "take-01"
+        )
+        val created = result.document.objects.filter { it.id != source.objects.single().id }
+        val head = created.single { it.name == "KittenHead" }
+        val body = created.single { it.name == "KittenBody" }
+        val clip = result.document.animations.single { it.id == "take-01" }
+
+        assertTrue(created.all { it.shaderPreset == SceneShaderPreset.PSX_DITHER })
+        assertTrue(created.all { it.texturePreset != SceneTexturePreset.NONE })
+        assertTrue(created.all { it.vertexWobble >= 0.018f })
+        assertEquals(3, result.document.lights.count { it.enabled })
+        assertTrue(result.document.lights.any { it.type == SceneLightType.SPOT && it.name == "AI Mood Key" })
+        assertTrue(result.document.renderSettings.fogEnabled)
+        assertEquals(0.028f, result.document.renderSettings.fogDensity, 0.001f)
+        assertTrue(clip.keyframes.any { it.objectId == head.id })
+        assertTrue(clip.keyframes.any { it.objectId == body.id })
+        assertEquals(5, clip.keyframes.count { it.objectId == head.id })
+        assertEquals(5, clip.keyframes.count { it.objectId == body.id })
+        assertTrue(result.report.contains("5/5 native operations applied"))
+    }
+
+    @Test
+    fun promptWithoutVisualOrMotionRequirementsDoesNotAddFinishingAction() {
+        val plan = NativeCreationPlan("Plain cube", "Create a cube.", listOf(
+            NativeToolAction(tool = "create_primitive", primitive = "CUBE", name = "Cube")
+        ))
+        val completed = NativePlanIntentCompleter.complete("create a plain cube", plan)
+        assertEquals(plan.operations, completed.operations)
     }
 
 }
