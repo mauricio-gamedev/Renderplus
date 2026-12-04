@@ -118,7 +118,8 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - The auto-generated GitHub Actions debug certificate changes between runners. Future in-place Preview 0.9 updates need a stable signing key stored only in GitHub Actions Secrets; no key is committed.
 
 ## 0.9.0 validation
-- 0.9.0 tests, debug APK assembly, artifact upload, and physical-device interaction testing are pending the new GitHub Actions runs and installation test.
+- The first 0.9.0 CI attempt (`47269051281`) caught two non-exhaustive primitive-symbol `when` expressions in the compact legacy EditorScreen shelf and Outliner after adding Pyramid, Octahedron and Capsule. Both branches have now been added; the new CI run is the validation source of truth.
+- Unit tests, debug APK assembly, artifact upload, and physical-device interaction testing remain pending.
 
 ## Exact next steps
 1. Validate 0.9.0 GitHub Actions compile, unit tests, debug APK assembly, uploaded artifact, and physical-device AI Create execution; confirm save/reload of object and camera tracks.

@@ -420,6 +420,9 @@ private fun ToolShelf(
                         PrimitiveType.CONE -> "△"
                         PrimitiveType.TORUS -> "◎"
                         PrimitiveType.ICOSPHERE -> "⬡"
+                        PrimitiveType.PYRAMID -> "△"
+                        PrimitiveType.OCTAHEDRON -> "◇"
+                        PrimitiveType.CAPSULE -> "▱"
                     },
                     label = type.displayName.uppercase(Locale.ROOT),
                     onClick = { onAdd(type) }
@@ -513,7 +516,10 @@ private fun RightEditorDock(
                                         PrimitiveType.PLANE -> "▱"
                                         PrimitiveType.CONE -> "△"
                                         PrimitiveType.TORUS -> "◎"
-                        PrimitiveType.ICOSPHERE -> "⬡"
+                                        PrimitiveType.ICOSPHERE -> "⬡"
+                                        PrimitiveType.PYRAMID -> "△"
+                                        PrimitiveType.OCTAHEDRON -> "◇"
+                                        PrimitiveType.CAPSULE -> "▱"
                                     },
                                     color = Accent,
                                     fontSize = 11.sp
