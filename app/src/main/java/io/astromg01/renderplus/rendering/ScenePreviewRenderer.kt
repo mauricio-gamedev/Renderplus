@@ -1,6 +1,7 @@
 package io.astromg01.renderplus.rendering
 
 import android.opengl.GLES20
+import android.util.Log
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import io.astromg01.renderplus.scene.PrimitiveType
@@ -22,6 +23,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+
+internal fun previewShaderLightCandidates(maxFragmentUniformVectors: Int): List<Int> = when {
+    maxFragmentUniformVectors >= 32 -> listOf(4, 2, 0)
+    maxFragmentUniformVectors >= 24 -> listOf(2, 0)
+    else -> listOf(0)
+}
 
 class ScenePreviewRenderer : GLSurfaceView.Renderer {
     @Volatile
@@ -59,6 +66,8 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
     private lateinit var gridBuffer: FloatBuffer
     private var gridVertexCount = 0
     private var program = 0
+    private var previewLightCapacity = MAX_LIGHTS
+    private var usingBasicFallback = false
     private var positionHandle = 0
     private var colorHandle = 0
     private var matrixHandle = 0
@@ -244,24 +253,60 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         gridBuffer = createBuffer(grid)
         gridVertexCount = grid.size / FLOATS_PER_VERTEX
 
-        val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
-        val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
-        program = GLES20.glCreateProgram().also { shaderProgram ->
-            GLES20.glAttachShader(shaderProgram, vertexShader)
-            GLES20.glAttachShader(shaderProgram, fragmentShader)
-            GLES20.glLinkProgram(shaderProgram)
+        val fragmentUniformLimit = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_FRAGMENT_UNIFORM_VECTORS, fragmentUniformLimit, 0)
+        val maxFragmentUniforms = fragmentUniformLimit[0]
+        val gpuName = GLES20.glGetString(GLES20.GL_RENDERER).orEmpty()
+        val glVersion = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
+        Log.i(
+            RENDER_LOG_TAG,
+            "Starting preview. GPU=$gpuName; GLES=$glVersion; fragmentUniformVectors=$maxFragmentUniforms"
+        )
 
-            val linkStatus = IntArray(1)
-            GLES20.glGetProgramiv(shaderProgram, GLES20.GL_LINK_STATUS, linkStatus, 0)
-            if (linkStatus[0] != GLES20.GL_TRUE) {
-                val error = GLES20.glGetProgramInfoLog(shaderProgram)
-                GLES20.glDeleteProgram(shaderProgram)
-                error("Unable to link the 3D preview shader: $error")
+        val candidateLightCaps = previewShaderLightCandidates(maxFragmentUniforms)
+        var lastShaderError: RuntimeException? = null
+        var linked = false
+        for (lightCap in candidateLightCaps) {
+            try {
+                program = createProgram(VERTEX_SHADER, fragmentShaderForLightCapacity(lightCap))
+                previewLightCapacity = lightCap
+                usingBasicFallback = false
+                linked = true
+                if (lightCap < MAX_LIGHTS) {
+                    Log.w(
+                        RENDER_LOG_TAG,
+                        "Using compatible preview shader with $lightCap dynamic scene lights; GPU uniform limit=$maxFragmentUniforms"
+                    )
+                }
+                break
+            } catch (failure: RuntimeException) {
+                lastShaderError = failure
+                Log.e(
+                    RENDER_LOG_TAG,
+                    "Preview shader variant with $lightCap dynamic lights failed; trying a safer profile.",
+                    failure
+                )
             }
         }
 
-        GLES20.glDeleteShader(vertexShader)
-        GLES20.glDeleteShader(fragmentShader)
+        if (!linked) {
+            try {
+                program = createProgram(BASIC_VERTEX_SHADER, BASIC_FRAGMENT_SHADER)
+                previewLightCapacity = 0
+                usingBasicFallback = true
+                Log.e(
+                    RENDER_LOG_TAG,
+                    "Advanced preview shaders are unavailable on this GPU. Basic geometry preview enabled.",
+                    lastShaderError
+                )
+            } catch (fallbackFailure: RuntimeException) {
+                Log.e(RENDER_LOG_TAG, "Unable to initialize even the basic 3D preview shader.", fallbackFailure)
+                throw IllegalStateException(
+                    "Renderplus could not initialize the device's OpenGL ES preview. GPU: $gpuName; GLES: $glVersion",
+                    fallbackFailure
+                )
+            }
+        }
 
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         colorHandle = GLES20.glGetAttribLocation(program, "aColor")
@@ -561,7 +606,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
     }
 
     private fun bindLights() {
-        val lights = sceneLights.filter { it.enabled }.take(MAX_LIGHTS)
+        val lights = sceneLights.filter { it.enabled }.take(previewLightCapacity)
         for (index in 0 until MAX_LIGHTS) {
             val light = lights.getOrNull(index)
             if (light == null) {
@@ -598,6 +643,35 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
             ((value shr 8) and 0xFF) / 255f,
             (value and 0xFF) / 255f
         )
+    }
+
+    private fun createProgram(vertexSource: String, fragmentSource: String): Int {
+        var vertexShader = 0
+        var fragmentShader = 0
+        var shaderProgram = 0
+        try {
+            vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, vertexSource)
+            fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
+            shaderProgram = GLES20.glCreateProgram()
+            check(shaderProgram != 0) { "OpenGL ES could not allocate a shader program." }
+            GLES20.glAttachShader(shaderProgram, vertexShader)
+            GLES20.glAttachShader(shaderProgram, fragmentShader)
+            GLES20.glLinkProgram(shaderProgram)
+
+            val linkStatus = IntArray(1)
+            GLES20.glGetProgramiv(shaderProgram, GLES20.GL_LINK_STATUS, linkStatus, 0)
+            if (linkStatus[0] != GLES20.GL_TRUE) {
+                val details = GLES20.glGetProgramInfoLog(shaderProgram)
+                throw IllegalStateException("Unable to link the 3D preview shader: $details")
+            }
+            return shaderProgram
+        } catch (failure: RuntimeException) {
+            if (shaderProgram != 0) GLES20.glDeleteProgram(shaderProgram)
+            throw failure
+        } finally {
+            if (vertexShader != 0) GLES20.glDeleteShader(vertexShader)
+            if (fragmentShader != 0) GLES20.glDeleteShader(fragmentShader)
+        }
     }
 
     private fun compileShader(type: Int, source: String): Int {
@@ -852,6 +926,79 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         private const val STRIDE_BYTES = FLOATS_PER_VERTEX * BYTES_PER_FLOAT
 
         private fun point(x: Float, y: Float, z: Float) = floatArrayOf(x, y, z)
+
+        private const val RENDER_LOG_TAG = "RenderplusGL"
+
+        private fun fragmentShaderForLightCapacity(lightCapacity: Int): String {
+            require(lightCapacity == 0 || lightCapacity == 2 || lightCapacity == 4)
+            var shader = FRAGMENT_SHADER
+            val omittedIndices = when (lightCapacity) {
+                4 -> emptySet()
+                2 -> setOf(2, 3)
+                else -> setOf(0, 1, 2, 3)
+            }
+            if (omittedIndices.isNotEmpty()) {
+                shader = shader.lineSequence()
+                    .filterNot { line ->
+                        omittedIndices.any { index ->
+                            line.contains("uLightPositionType" + index) ||
+                                line.contains("uLightDirection" + index) ||
+                                line.contains("uLightColorIntensity" + index) ||
+                                line.contains("uLightParams" + index)
+                        }
+                    }
+                    .joinToString("\n")
+            }
+
+            if (lightCapacity == 0) {
+                val functionStart = shader.indexOf("            vec3 lightContribution(")
+                val functionEnd = shader.indexOf("            void main()", functionStart)
+                if (functionStart >= 0 && functionEnd > functionStart) {
+                    shader = shader.removeRange(functionStart, functionEnd)
+                }
+                val emptyLightingBlock = """
+                    |                if (uShaderPreset != 1 && uShaderPreset != 3) {
+                    |                }
+                """.trimMargin()
+                val compatibleLightingBlock = """
+                    |                if (uShaderPreset != 1 && uShaderPreset != 3) {
+                    |                    vec3 fixedLightDirection = normalize(vec3(-0.45, 0.82, 0.35));
+                    |                    float diffuse = max(dot(normal, fixedLightDirection), 0.0);
+                    |                    color += base * diffuse * 0.85;
+                    |                }
+                """.trimMargin()
+                shader = shader.replace(emptyLightingBlock, compatibleLightingBlock)
+            }
+            return shader
+        }
+
+        private const val BASIC_VERTEX_SHADER = """
+            uniform mat4 uMvpMatrix;
+            uniform mat4 uModelMatrix;
+            attribute vec3 aPosition;
+            attribute vec3 aColor;
+            attribute vec3 aNormal;
+            attribute vec2 aUv;
+            varying vec3 vColor;
+            void main() {
+                vec4 worldPosition = uModelMatrix * vec4(aPosition, 1.0);
+                vec3 normalHint = abs(normalize(mat3(uModelMatrix) * aNormal));
+                vColor = aColor + normalHint * 0.0001 + vec3(aUv, 0.0) * 0.0001;
+                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+            }
+        """
+
+        private const val BASIC_FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform vec3 uMaterialTint;
+            uniform float uSelected;
+            varying vec3 vColor;
+            void main() {
+                vec3 color = vColor * uMaterialTint;
+                color = mix(color, vec3(1.0, 0.78, 0.38), uSelected * 0.30);
+                gl_FragColor = vec4(color, 1.0);
+            }
+        """
 
         private const val VERTEX_SHADER = """
             uniform mat4 uMvpMatrix;

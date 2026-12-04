@@ -39,6 +39,13 @@ The model response is data only. Renderplus never executes model-generated sourc
 - Scene ambient lighting, distance fog, and PSX-style vertex wobble are applied by the same renderer.
 - The selected surface and scene-light properties are persisted in scene schema version 8.
 
+## Preview renderer compatibility
+- The renderer queries the GPU's fragment-uniform budget at startup.
+- It tries the four-light profile at 32 or more fragment uniform vectors, the two-light profile at 24–31, and a no-dynamic-light compatibility profile below 24.
+- When an advanced shader fails to compile/link, the next compatibility profile is attempted. A minimal geometry/material-tint shader is the final fallback.
+- GPU renderer name, GLES version, uniform budget, and shader failures are logged under `RenderplusGL`.
+- The basic final fallback preserves editor launch and geometry preview but does not provide procedural textures or scene lighting. A successful CI build does not substitute for physical-device shader verification.
+
 ## Film constraints
 - Environment kits: Room, Corridor, Forest Clearing, Abandoned Lab, Crypt, and Night Street.
 - Palette values: Default, Stone, Sand, Moss, Water, Crimson, Violet, and Gold.

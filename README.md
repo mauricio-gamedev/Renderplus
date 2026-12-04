@@ -41,4 +41,6 @@ The AI Create workflow uses OpenRouter or another OpenAI-compatible HTTPS endpoi
 
 The current six starter environments are Room, Corridor, Forest Clearing, Abandoned Lab, Crypt, and Night Street. They are editable primitive blockouts rather than finished assets. The film builder still uses Icosphere hero placeholders; character modeling, armatures, skeletal/facial animation, manual UV editing, imported image texture painting, material node graphs, shadow maps, physics, compositing, audio/video sequencing, final video export, GLB/glTF export, and Godot export are not implemented yet. The current procedural texture and GLSL surface system is not a full PBR or node-material system.
 
+The preview renderer queries the GPU fragment-uniform limit and selects a 4-light, 2-light, no-dynamic-light, or basic-safe shader profile. Shader compilation/link failures are logged with GPU and GLES details instead of immediately terminating the renderer. See [docs/SESSION_CHECKPOINT.md](docs/SESSION_CHECKPOINT.md).
+
 The active implementation checkpoint, test status, known gaps, and next steps are recorded in [docs/SESSION_CHECKPOINT.md](docs/SESSION_CHECKPOINT.md). A feature is not considered complete until implemented and verified.

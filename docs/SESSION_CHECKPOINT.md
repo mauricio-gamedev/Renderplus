@@ -157,8 +157,26 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - The ordered follow-up milestones are recorded in `docs/BLENDER_INSPIRED_ENGINE_ROADMAP.md`: editable mesh/topology/modifiers/curves; scene hierarchy and constraints; camera/lens and F-curve graph editing; armatures/skinning/character animation; physics and simulations; compositing/audio/video/MP4; GLB/glTF and Godot export.
 - NativeToolCatalog must expose a new capability only after the corresponding editor operation, persistence, preview behavior, and tests are complete.
 
+
+## 0.10.0 physical-device crash report
+- The user installed Preview 0.10.0 and reported that the app closed immediately on launch before reaching the editor. This is a device-runtime failure despite successful unit tests and APK assembly.
+- The exact device exception/logcat has not yet been supplied, so the confirmed root cause is unknown. Source review identified a high-risk startup path: the 0.10 renderer compiled a fragment shader declaring 32 uniform vectors and called `error()` on any shader compile/link failure inside `onSurfaceCreated`, which can terminate the GLSurfaceView render thread and process.
+- Preview 0.10 did not query `GL_MAX_FRAGMENT_UNIFORM_VECTORS` or provide a compatibility renderer. This is a concrete cross-GPU compatibility risk, not proof that it is the user's exact failure.
+
+## 0.11.0 crash-recovery implementation
+- The renderer now queries the actual GPU renderer string, GLES version, and `GL_MAX_FRAGMENT_UNIFORM_VECTORS` before creating its main shader.
+- Shader profiles are tried in descending capability: 4 dynamic lights at 32+ fragment uniform vectors; 2 dynamic lights at 24–31; a no-dynamic-light shader with fixed diffuse compatibility lighting below 24.
+- Each shader compile/link failure is caught and logged; the renderer attempts the next lower profile instead of immediately throwing.
+- If all advanced profiles fail, a minimal geometry/material-tint shader is initialized as a final safe fallback so the app can reach the editor. The GPU and GLES details plus shader errors are written to Logcat under tag `RenderplusGL`.
+- Added pure JVM tests for the 16/24/32-vector capability thresholds.
+- Bumped Android app to 0.11.0 / versionCode 11 and unique debug package suffix `.preview11`, label `Renderplus Preview 0.11`; it installs alongside the 0.10.0 package so the last known installed build remains untouched.
+- This recovery only protects the GLSL program initialization path. Physical-device verification is still required, and a crash unrelated to shader compilation would require the actual Logcat stack trace.
+
+## 0.11.0 validation
+- GitHub Actions unit tests, debug APK assembly, and artifact upload are pending for the crash-recovery Preview. Do not distribute an APK before both build steps pass.
+
 ## Exact next steps
-1. Validate 0.10.0 GitHub Actions unit tests, debug APK assembly and artifact upload; install Preview 0.10 next to prior versions and test textures, shader modes, directional/point/spot lights, fog, wobble, AI planning/execution, and scene save/reload on device.
+1. Validate 0.11.0 GitHub Actions unit tests, debug APK assembly and artifact upload; install Preview 0.11 beside Preview 0.10 and verify launch, renderer compatibility profile, textures, shader modes, lights, fog, AI creation, and save/reload on physical hardware.
 2. Add image-texture import, an editable UV unwrap/pack/paint workspace, and an offline texture/material asset library.
 3. Deliver editable mesh topology (vertex/edge/face selection), mesh operations, real Bevel/Subdivision/Solidify/Boolean modifier evaluation, curve objects and editable modifier parameters.
 4. Add collections, parenting, object constraints, full camera/lens controls and the F-curve Graph Editor.
