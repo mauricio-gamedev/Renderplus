@@ -43,13 +43,14 @@ class SceneDocumentTest {
         val scene = SceneDocument.starter().addPrimitive(PrimitiveType.SPHERE)
         val firstId = scene.objects.first().id
         val secondId = scene.objects.last().id
+        val originalSecondX = scene.objects.last().x
 
         val updated = scene.updateObject(secondId) { it.copy(x = 2.5f, rotationY = 45f) }
 
         assertEquals(0f, updated.objects.first { it.id == firstId }.x)
         assertEquals(2.5f, updated.objects.first { it.id == secondId }.x)
         assertEquals(45f, updated.objects.first { it.id == secondId }.rotationY)
-        assertEquals(0f, scene.objects.last().x)
+        assertEquals(originalSecondX, scene.objects.last().x)
     }
 
     @Test
