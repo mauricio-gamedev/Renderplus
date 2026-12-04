@@ -224,3 +224,9 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - If the retry also fails, the user sees both validation failures and the provider finish reason; finish_reason=length is identified as output-token exhaustion instead of a generic JSON error.
 - Added regression tests for incomplete JSON diagnostics and finish-reason preservation. GitHub Actions validation for this correction is pending; no new APK is considered available until tests, build, and artifact upload pass.
 - The retry intentionally does not execute partial JSON. Only a fully parsed and validated native action plan can enable EXECUTE.
+
+
+## 0.12.1 preview package
+- App version is 0.12.1 with versionCode 13.
+- Debug package suffix is .preview13 and app label is Renderplus Preview 0.12.1. This installs side-by-side with Preview 0.12, preserving that installation's local projects and OpenRouter credentials.
+- Configure the OpenRouter connection again in Preview 0.12.1 because the new package has isolated app storage.
