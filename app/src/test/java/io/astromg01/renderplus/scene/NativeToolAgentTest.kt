@@ -627,4 +627,60 @@ class NativeToolAgentTest {
         assertTrue(result.report.contains("up to four enabled"))
     }
 
+    @Test
+    fun nativeMeshToolsConvertExtrudeAndInsetRealSceneGeometryWithProgress() {
+        val source = SceneDocument.starter()
+        val objectId = source.objects.single().id
+        val progress = mutableListOf<String>()
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Editable cat body",
+                message = "Build the base mesh.",
+                operations = listOf(
+                    NativeToolAction(tool = "make_editable_mesh", target = objectId),
+                    NativeToolAction(tool = "extrude_mesh", target = objectId, meshAmount = 0.3f),
+                    NativeToolAction(tool = "inset_mesh", target = objectId, meshAmount = 0.12f),
+                    NativeToolAction(tool = "subdivide_mesh", target = objectId)
+                )
+            ),
+            null
+        ) { completed, total, description ->
+            progress += "$completed/$total:$description"
+        }
+
+        val edited = result.document.objects.single().editableMesh
+        assertEquals(4, result.appliedActions)
+        assertTrue(edited != null)
+        assertTrue(edited!!.vertices.size > 8)
+        assertTrue(edited.faces.size > 6)
+        assertEquals(4, progress.size)
+        assertTrue(progress.last().startsWith("4/4:"))
+        edited.validate()
+    }
+
+    @Test
+    fun nativeToolAgentCanSelectSpecificMeshFacesBeforeExtrusion() {
+        val source = SceneDocument.starter()
+        val objectId = source.objects.single().id
+        val result = NativeToolExecutor.execute(
+            source,
+            NativeCreationPlan(
+                title = "Select a face",
+                message = "",
+                operations = listOf(
+                    NativeToolAction(tool = "make_editable_mesh", target = objectId),
+                    NativeToolAction(tool = "select_mesh_faces", target = objectId, faceIndices = listOf(2)),
+                    NativeToolAction(tool = "extrude_mesh", target = objectId, meshAmount = 0.25f)
+                )
+            ),
+            null
+        )
+        val mesh = result.document.objects.single().editableMesh
+        assertEquals(3, result.appliedActions)
+        assertEquals(1, mesh?.selectedFaces?.size)
+        assertTrue(mesh!!.vertices.size > 8)
+        assertEquals(10, mesh.faces.size)
+    }
+
 }

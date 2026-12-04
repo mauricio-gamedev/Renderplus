@@ -45,6 +45,8 @@ data class NativeToolAction(
     val fogColor: String? = null,
     val fogDensity: Float? = null,
     val vertexWobbleValue: Float? = null,
+    val meshAmount: Float? = null,
+    val faceIndices: List<Int> = emptyList(),
     val modifier: String? = null,
     val animation: String? = null,
     val name: String? = null,
@@ -83,6 +85,11 @@ data class NativeToolAction(
         "update_light" -> "Update light " + (target ?: "light")
         "delete_light" -> "Delete light " + (target ?: "light")
         "configure_render_settings" -> "Configure ambient light, fog and PSX vertex wobble"
+        "make_editable_mesh" -> "Convert " + (target ?: "object") + " to editable polygon topology"
+        "select_mesh_faces" -> "Select polygon faces on " + (target ?: "mesh")
+        "extrude_mesh" -> "Extrude selected faces on " + (target ?: "mesh")
+        "inset_mesh" -> "Inset selected faces on " + (target ?: "mesh")
+        "subdivide_mesh" -> "Triangulate selected faces on " + (target ?: "mesh")
         "set_visibility" -> "Set " + (target ?: "object") + " visibility"
         "set_modifier" -> "Set " + (modifier ?: "modifier") + " on " + (target ?: "object")
         "apply_animation" -> "Apply " + (animation ?: "animation") + " to " + (target ?: "object")
@@ -121,6 +128,11 @@ object NativeToolCatalog {
         appendLine("update_light(arguments: target, type?, x?, y?, z?, directionX?, directionY?, directionZ?, color?, intensity?, range?, innerConeDegrees?, outerConeDegrees?, enabled?).")
         appendLine("delete_light(arguments: target).")
         appendLine("configure_render_settings(arguments: ambientColor?, ambientStrength?, fogEnabled?, fogColor?, fogDensity?, vertexWobble?). Configures scene ambient light, distance fog and PSX vertex-wobble preview effect.")
+        appendLine("make_editable_mesh(arguments: target). Converts Cube, Plane, Pyramid or Octahedron to persisted editable polygon topology.")
+        appendLine("select_mesh_faces(arguments: target, faceIndices). Selects exact zero-based polygon face indices on an editable mesh.")
+        appendLine("extrude_mesh(arguments: target, amount). Extrudes selected faces and creates real side-wall and cap polygons; amount must be non-zero and within -20..20.")
+        appendLine("inset_mesh(arguments: target, amount). Insets exactly one selected polygon at a time with a ratio from 0.02 to 0.45. Multiple-face region inset is not implemented yet.")
+        appendLine("subdivide_mesh(arguments: target). Splits selected polygons into editable triangles around center vertices. This is face triangulation, not Catmull-Clark subdivision.")
         appendLine("set_visibility(arguments: target, visible).")
         appendLine("set_modifier(arguments: target, modifier, enabled?). modifier=" + SceneModifierType.values().joinToString { it.name } + ". ARRAY_X is the fixed three-copy array.")
         appendLine("apply_animation(arguments: target, animation, clipId?). animation=" + AnimationPreset.values().joinToString { it.name } + ". Applies an implemented editable transform preset.")
@@ -134,7 +146,13 @@ object NativeToolCatalog {
 }
 
 object AiNativeCreator {
-    fun createPlan(prompt: String, settings: AiConnectionSettings, scene: SceneDocument): NativeCreationPlan {
+    fun createPlan(
+        prompt: String,
+        settings: AiConnectionSettings,
+        scene: SceneDocument,
+        onProgress: (String) -> Unit = {}
+    ): NativeCreationPlan {
+        onProgress("Checking the request and provider settings")
         require(prompt.isNotBlank()) { "Describe what you want to create first." }
         require(prompt.length <= 3_000) { "Keep the creation brief under 3,000 characters." }
         require(settings.apiKey.isNotBlank()) { "Connect an AI provider first." }
@@ -144,7 +162,10 @@ object AiNativeCreator {
             You do not write code, scripts, shaders, or project files. You operate only the real native tools listed below.
             Return a plan containing valid tool operations. Renderplus validates every operation and executes it with its own editor systems.
             Never claim a resource exists unless it appears in the tool catalog. Never silently substitute an unsupported feature.
-            If a request needs unavailable features such as bone rigging, skeletal animation, mesh sculpting/topology editing, manual UV editing, imported image textures, material node graphs, shadow maps, physics, audio or final video export, state the limitation and build only supported parts. Directional, point and spot lights, procedural textures and built-in shader modes are available native tools.
+            Basic editable polygon topology is available for Cube, Plane, Pyramid and Octahedron through make_editable_mesh, select_mesh_faces, extrude_mesh, inset_mesh and subdivide_mesh. These are real vertex/face edits, but not a complete mesh editor.
+            When asked for a character or creature, assemble an actual low-poly multi-part model from separate named native objects (torso, head, ears, muzzle, eyes, limbs, tail and accessories) using registered primitives, transforms and materials. Do not pretend one cube or sphere is a finished character. Keep parts separately editable. For simple motion, keyframe individual object transforms; never claim skeletal rigging or skinning.
+            When face editing is useful, convert supported primitives to editable topology, select explicit face indices from the supplied mesh inventory, and perform extrude/inset/triangulation only on those faces. Inset currently accepts one selected face at a time.
+            If a request needs unavailable features such as armatures, skeletal animation, skin weights, IK, shape keys, sculpting, vertex/edge selection, manual UV editing, imported image textures, material node graphs, shadow maps, physics, audio or final video export, state the limitation and build only supported parts. Directional, point and spot lights, procedural textures and built-in shader modes are available native tools.
             Establish the environment first, then focal objects, then transforms/materials/modifiers/animation. Space objects so they do not overlap.
             Use build_film for short films (3 to 8 shots). Use create_primitive and add_resource_kit for scenes and assets.
             Use operation ref aliases on created objects before targeting them in later operations.
@@ -182,6 +203,7 @@ object AiNativeCreator {
                 ))
             )
 
+        onProgress("Preparing the scene inventory and native tools")
         val connection = URL(settings.baseUrl.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection
         val responseText: String
         try {
@@ -194,7 +216,9 @@ object AiNativeCreator {
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("HTTP-Referer", "https://github.com/mauricio-gamedev/Renderplus")
             connection.setRequestProperty("X-OpenRouter-Title", "Renderplus")
+            onProgress("Sending the prompt to the AI provider")
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            onProgress("Waiting for the model to prepare native operations")
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -203,14 +227,12 @@ object AiNativeCreator {
             connection.disconnect()
         }
 
-        val response = JSONObject(responseText)
-        response.optJSONObject("error")?.let {
-            throw IllegalStateException(it.optString("message", "The AI provider rejected the request."))
+        onProgress("Reading the provider response")
+        val content = NativePlanJsonParser.providerContent(responseText)
+        onProgress("Validating JSON and native operations")
+        return NativePlanJsonParser.parsePlan(content).also { plan ->
+            onProgress("Plan validated: " + plan.operations.size + " native operations")
         }
-        val content = response.optJSONArray("choices")?.optJSONObject(0)
-            ?.optJSONObject("message")?.optString("content").orEmpty()
-        require(content.isNotBlank()) { "The AI provider returned an empty tool plan." }
-        return parsePlan(content)
     }
 
     private fun sceneSummary(scene: SceneDocument): JSONObject {
@@ -229,6 +251,17 @@ object AiNativeCreator {
                 .put("shaderPreset", item.shaderPreset.name)
                 .put("roughness", item.roughness)
                 .put("metallic", item.metallic)
+                .put("editableMesh", item.editableMesh?.let { mesh ->
+                    JSONObject()
+                        .put("vertexCount", mesh.vertices.size)
+                        .put("faceCount", mesh.faces.size)
+                        .put("selectedFaces", JSONArray(mesh.selectedFaces))
+                        .put("faces", JSONArray().apply {
+                            mesh.faces.take(64).forEachIndexed { index, face ->
+                                put(JSONObject().put("index", index).put("vertices", JSONArray(face.vertices)))
+                            }
+                        })
+                } ?: JSONObject.NULL)
                 .put("modifiers", JSONArray(item.modifiers.map { it.type.name })))
         }
         val lights = JSONArray()
@@ -389,7 +422,12 @@ object AiNativeCreator {
 }
 
 object NativeToolExecutor {
-    fun execute(source: SceneDocument, plan: NativeCreationPlan, preferredClipId: String?): NativeExecutionResult {
+    fun execute(
+        source: SceneDocument,
+        plan: NativeCreationPlan,
+        preferredClipId: String?,
+        onProgress: (completed: Int, total: Int, description: String) -> Unit = { _, _, _ -> }
+    ): NativeExecutionResult {
         var working = source
         var selectedId: String? = null
         var activeClipId = preferredClipId?.takeIf { id -> source.animations.any { it.id == id } }
@@ -397,6 +435,7 @@ object NativeToolExecutor {
         val errors = mutableListOf<String>()
         var applied = 0
 
+        val totalOperations = plan.operations.size.coerceAtMost(NativeToolCatalog.MAX_ACTIONS)
         plan.operations.take(NativeToolCatalog.MAX_ACTIONS).forEachIndexed { index, action ->
             try {
                 when (action.tool) {
@@ -552,6 +591,36 @@ object NativeToolExecutor {
                             )
                         )
                     }
+                    "make_editable_mesh" -> {
+                        val id = resolveTarget(action.target, working, aliases)
+                        working = working.makeObjectEditable(id)
+                        require(working.objects.first { it.id == id }.editableMesh != null) {
+                            "This primitive cannot be converted to editable polygon topology yet."
+                        }
+                        selectedId = id
+                    }
+                    "select_mesh_faces" -> {
+                        val id = resolveTarget(action.target, working, aliases)
+                        working = working.updateEditableMesh(id) { it.selectFaces(action.faceIndices) }
+                        selectedId = id
+                    }
+                    "extrude_mesh" -> {
+                        val id = resolveTarget(action.target, working, aliases)
+                        val amount = action.meshAmount ?: error("Extrusion amount is required.")
+                        working = working.updateEditableMesh(id) { it.extrudeSelected(amount) }
+                        selectedId = id
+                    }
+                    "inset_mesh" -> {
+                        val id = resolveTarget(action.target, working, aliases)
+                        val amount = action.meshAmount ?: error("Inset amount is required.")
+                        working = working.updateEditableMesh(id) { it.insetSelected(amount) }
+                        selectedId = id
+                    }
+                    "subdivide_mesh" -> {
+                        val id = resolveTarget(action.target, working, aliases)
+                        working = working.updateEditableMesh(id) { it.triangulateSelected() }
+                        selectedId = id
+                    }
                     "set_visibility" -> {
                         val id = resolveTarget(action.target, working, aliases)
                         val visible = action.visible ?: error("The visible argument is required.")
@@ -687,6 +756,7 @@ object NativeToolExecutor {
             } catch (error: Exception) {
                 errors += (index + 1).toString() + ". " + action.tool + ": " + (error.message ?: "operation rejected")
             }
+            onProgress(index + 1, totalOperations, action.displaySummary())
         }
 
         val overflow = plan.operations.size - NativeToolCatalog.MAX_ACTIONS

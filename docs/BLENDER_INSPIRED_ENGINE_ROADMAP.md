@@ -7,10 +7,11 @@ This roadmap describes native editor capabilities, not UI placeholders. Each fea
 - Remaining: imported image textures, editable UV maps, texture painting, material node graph, shadow maps, HDR image-based lighting, and full PBR rendering.
 
 ## 0.11 — Editable mesh and modifier workspace
-- Editable vertex/edge/face topology stored as project data, selection sets, vertex/edge/face transform operations, merge, dissolve, inset, extrude, loop cut, and normals recalculation.
-- Non-destructive modifier stack with real parameterized Bevel, Subdivision Surface, Solidify, Array, Mirror, and supported Boolean operations.
+- Implemented in the 0.12 base: persisted polygon topology for Cube, Plane, Pyramid and Octahedron; all/individual face selection; real face extrusion and inset; polygon fan triangulation; custom-mesh viewport rendering; save/reload; and matching AI native actions.
+- Remaining mesh editing: vertex and edge selection/manipulation, edge-loop tools, vertex/edge extrusion, merge/weld, dissolve, bridge, loop cut, knife, normals recalculation, proportional editing and transform gizmos. Current extrusion is region-aware; current inset is one selected face at a time.
+- Remaining modifiers: real parameterized Bevel, Catmull-Clark Subdivision Surface, Solidify, Mirror, Array and supported Boolean operations. Each must evaluate actual geometry and persist in an editable modifier stack.
 - Bezier/NURBS curve objects, curve editing, bevel profiles, and conversion to meshes.
-- Every modifier must evaluate actual geometry, remain adjustable, and persist with its base mesh. No fake render-only toggles.
+- Expand topology conversion to all built-in primitives with geometry validation and round-trip tests. This first milestone is a real mesh data foundation, not a complete Blender-equivalent modeling workspace.
 
 ## 0.12 — Scene organization and cinematography
 - Collections/groups, parent-child hierarchy, local/world transform display, parenting/unparenting, object constraints, visibility/lock controls, and collection-level operations.
@@ -18,7 +19,7 @@ This roadmap describes native editor capabilities, not UI placeholders. Each fea
 - F-curve Graph Editor for object and camera channels, editable handles/interpolation, dope sheet, and timeline markers.
 
 ## 0.13 — Character and deformation animation
-- Armature objects, editable bones, parented bone hierarchy, skin weights, bind/unbind, inverse kinematics constraints, and pose mode.
+- Native multipart character assembly from named editable objects is an interim step; complete character creation then adds armature objects, editable bones, parented bone hierarchy, skin weights, bind/unbind, inverse kinematics constraints, and pose mode.
 - Keyframed bone transforms, reusable walk/run/idle cycles, retargetable animation clips, shape keys, facial controls, and mesh deformation.
 - Character tools are not considered complete until the skinned mesh deforms correctly in the actual renderer and saves/reloads intact.
 

@@ -29,6 +29,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -117,6 +119,10 @@ fun RenderplusStudioScreen() {
     var directorPrompt by remember { mutableStateOf("") }
     var directorPlan by remember { mutableStateOf<NativeCreationPlan?>(null) }
     var directorBusy by remember { mutableStateOf(false) }
+    var directorBusyMode by remember { mutableStateOf("PLANNING") }
+    var directorProgressDetail by remember { mutableStateOf("") }
+    var directorProgressCurrent by remember { mutableIntStateOf(0) }
+    var directorProgressTotal by remember { mutableIntStateOf(0) }
     var directorStatus by remember { mutableStateOf("") }
     val aiConnectionStore = remember(context) { AiConnectionStore(context) }
     var aiSettings by remember { mutableStateOf(aiConnectionStore.load().copy(apiKey = "")) }
@@ -425,6 +431,55 @@ fun RenderplusStudioScreen() {
                             status = "Surface settings updated"
                         }
                     },
+                    onSelectAllMeshFaces = {
+                        selectedObjectId?.let { id ->
+                            runCatching { scene.updateEditableMesh(id) { it.selectAllFaces() } }
+                                .onSuccess { next -> commitScene(next); status = "All mesh faces selected" }
+                                .onFailure { status = it.message ?: "Face selection failed" }
+                        }
+                    },
+                    onSelectNextMeshFace = {
+                        selectedObjectId?.let { id ->
+                            runCatching {
+                                scene.updateEditableMesh(id) { mesh ->
+                                    val next = ((mesh.selectedFaces.firstOrNull() ?: -1) + 1) % mesh.faces.size
+                                    mesh.selectFaces(listOf(next))
+                                }
+                            }.onSuccess { next -> commitScene(next); status = "Next polygon face selected" }
+                                .onFailure { status = it.message ?: "Face selection failed" }
+                        }
+                    },
+                    onMakeEditable = {
+                        selectedObjectId?.let { id ->
+                            runCatching { scene.makeObjectEditable(id) }
+                                .onSuccess { next ->
+                                    commitScene(next)
+                                    status = "Editable polygon mesh created"
+                                }
+                                .onFailure { status = it.message ?: "Unable to enter mesh edit mode" }
+                        }
+                    },
+                    onExtrudeMesh = {
+                        selectedObjectId?.let { id ->
+                            runCatching { scene.updateEditableMesh(id) { it.extrudeSelected(0.35f) } }
+                                .onSuccess { next -> commitScene(next); status = "Selected faces extruded" }
+                                .onFailure { status = it.message ?: "Extrude failed" }
+                        }
+                    },
+                    onInsetMesh = {
+                        selectedObjectId?.let { id ->
+                            runCatching { scene.updateEditableMesh(id) { it.insetSelected(0.15f) } }
+                                .onSuccess { next -> commitScene(next); status = "Selected faces inset" }
+                                .onFailure { status = it.message ?: "Inset failed" }
+                        }
+                    },
+                    onSubdivideMesh = {
+                        selectedObjectId?.let { id ->
+                            runCatching { scene.updateEditableMesh(id) { it.triangulateSelected() } }
+                                .onSuccess { next -> commitScene(next); status = "Selected faces triangulated" }
+                                .onFailure { status = it.message ?: "Subdivision failed" }
+                        }
+                    },
                     lights = scene.lights,
                     onAddLight = { type ->
                         if (scene.lights.count { it.enabled } < 4) {
@@ -577,6 +632,10 @@ fun RenderplusStudioScreen() {
                 onPromptChange = { directorPrompt = it; directorPlan = null; directorStatus = "" },
                 plan = directorPlan,
                 busy = directorBusy,
+                busyMode = directorBusyMode,
+                progressDetail = directorProgressDetail,
+                progressCurrent = directorProgressCurrent,
+                progressTotal = directorProgressTotal,
                 status = directorStatus,
                 connected = hasSavedAiKey,
                 onOpenConnection = {
@@ -588,17 +647,26 @@ fun RenderplusStudioScreen() {
                         directorStatus = "Connect an AI provider first."
                         showFilmDirector = false
                         showAiConnection = true
-                    } else {
+                    } else if (!directorBusy) {
+                        val promptSnapshot = directorPrompt
+                        val sceneSnapshot = scene
                         scope.launch {
                             directorBusy = true
+                            directorBusyMode = "PLANNING"
+                            directorProgressCurrent = 0
+                            directorProgressTotal = 0
+                            directorProgressDetail = "Starting provider request"
                             directorPlan = null
-                            directorStatus = "Preparing native Renderplus actions…"
+                            directorStatus = "Preparing your native creation plan…"
                             try {
                                 val settings = withContext(Dispatchers.IO) { aiConnectionStore.load() }
                                 val generated = withContext(Dispatchers.IO) {
-                                    AiNativeCreator.createPlan(directorPrompt, settings, scene)
+                                    AiNativeCreator.createPlan(promptSnapshot, settings, sceneSnapshot) { phase ->
+                                        scope.launch { directorProgressDetail = phase }
+                                    }
                                 }
                                 directorPlan = generated
+                                directorProgressDetail = "Plan ready for review"
                                 directorStatus = "Plan ready: ${generated.operations.size} native operations. Review before execution."
                             } catch (error: Exception) {
                                 directorStatus = error.message ?: "Unable to prepare the native creation plan."
@@ -610,12 +678,29 @@ fun RenderplusStudioScreen() {
                 },
                 onBuild = {
                     val plan = directorPlan
-                    if (plan != null) {
-                        runCatching { NativeToolExecutor.execute(scene, plan, clipId) }
-                            .onSuccess { execution ->
+                    if (plan != null && !directorBusy) {
+                        val sourceScene = scene
+                        val preferredClip = clipId
+                        scope.launch {
+                            directorBusy = true
+                            directorBusyMode = "EXECUTING"
+                            directorProgressCurrent = 0
+                            directorProgressTotal = plan.operations.size.coerceAtMost(24)
+                            directorProgressDetail = "Starting native editor tools"
+                            directorStatus = "Executing the native creation plan…"
+                            try {
+                                val execution = withContext(Dispatchers.Default) {
+                                    NativeToolExecutor.execute(sourceScene, plan, preferredClip) { completed, total, description ->
+                                        scope.launch {
+                                            directorProgressCurrent = completed
+                                            directorProgressTotal = total
+                                            directorProgressDetail = description
+                                        }
+                                    }
+                                }
                                 commitScene(execution.document)
                                 selectedObjectId = execution.selectedObjectId
-                                clipId = execution.animationClipId ?: clipId
+                                clipId = execution.animationClipId ?: preferredClip
                                 playhead = 0
                                 val createdClip = execution.document.animations.firstOrNull { it.id == clipId }
                                 val hasMotion = createdClip?.let { it.keyframes.isNotEmpty() || it.cameraKeyframes.isNotEmpty() } == true
@@ -626,11 +711,16 @@ fun RenderplusStudioScreen() {
                                     "AI creation: " + plan.title
                                 }
                                 directorStatus = execution.report
+                                directorProgressDetail = "Finished: ${execution.appliedActions} native operations applied"
                                 if (execution.appliedActions > 0 && !execution.report.contains("Rejected")) {
                                     showFilmDirector = false
                                 }
+                            } catch (error: Exception) {
+                                directorStatus = error.message ?: "Unable to execute native tools."
+                            } finally {
+                                directorBusy = false
                             }
-                            .onFailure { directorStatus = it.message ?: "Unable to execute native tools." }
+                        }
                     }
                 },
                 onDismiss = { showFilmDirector = false }
@@ -931,6 +1021,12 @@ private fun StudioSceneDock(
     onTransformFinished: () -> Unit,
     onMaterialColor: (String) -> Unit,
     onAppearance: (SceneObject) -> Unit,
+    onSelectAllMeshFaces: () -> Unit,
+    onSelectNextMeshFace: () -> Unit,
+    onMakeEditable: () -> Unit,
+    onExtrudeMesh: () -> Unit,
+    onInsetMesh: () -> Unit,
+    onSubdivideMesh: () -> Unit,
     lights: List<SceneLight>,
     onAddLight: (SceneLightType) -> Unit,
     fogEnabled: Boolean,
@@ -1119,6 +1215,35 @@ private fun StudioSceneDock(
                         TinyAction(if (arrayActive) "ARRAY ✓" else "ARRAY X3", { onToggleModifier(SceneModifierType.ARRAY_X) }, uiScale)
                     }
                     Text("Base object stays editable; modifiers are saved with the project.", color = StudioMuted, fontSize = (7f * uiScale).sp)
+                    DockTitle(
+                        "MESH EDIT",
+                        selectedObject.editableMesh?.let { "${it.vertices.size} V / ${it.faces.size} F" } ?: "OBJECT MODE",
+                        uiScale
+                    )
+                    if (selectedObject.editableMesh == null) {
+                        TinyAction("MAKE EDITABLE", onMakeEditable, uiScale, filled = true)
+                    } else {
+                        Text(
+                            selectedObject.editableMesh.selectedFaces.size.toString() + " selected faces • amber faces are active",
+                            color = StudioMuted,
+                            fontSize = (7f * uiScale).sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            TinyAction("ALL FACES", onSelectAllMeshFaces, uiScale)
+                            TinyAction("NEXT FACE", onSelectNextMeshFace, uiScale)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            TinyAction("EXTRUDE", onExtrudeMesh, uiScale)
+                            TinyAction("INSET", onInsetMesh, uiScale)
+                            TinyAction("TRIANGULATE", onSubdivideMesh, uiScale)
+                        }
+                    }
                 } else {
                     Text("Select an object to edit transforms.", color = StudioMuted, fontSize = (8f * uiScale).sp)
                 }
@@ -1293,6 +1418,10 @@ private fun FilmDirectorDialog(
     onPromptChange: (String) -> Unit,
     plan: NativeCreationPlan?,
     busy: Boolean,
+    busyMode: String,
+    progressDetail: String,
+    progressCurrent: Int,
+    progressTotal: Int,
     status: String,
     connected: Boolean,
     onOpenConnection: () -> Unit,
@@ -1360,6 +1489,50 @@ private fun FilmDirectorDialog(
                         color = StudioMuted,
                         fontSize = 8.sp
                     )
+                    if (busy) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFF202A3B),
+                            shape = RoundedCornerShape(7.dp),
+                            border = BorderStroke(1.dp, StudioBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = StudioAccent,
+                                    strokeWidth = 2.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        if (busyMode == "EXECUTING") {
+                                            "EXECUTING NATIVE TOOLS" + if (progressTotal > 0) " • ${progressCurrent}/${progressTotal}" else ""
+                                        } else "AI IS PREPARING YOUR PLAN",
+                                        color = StudioText,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                                        color = StudioAccent,
+                                        trackColor = StudioBorder
+                                    )
+                                    Text(
+                                        progressDetail.ifBlank { "Working…" },
+                                        color = StudioMuted,
+                                        fontSize = 8.sp,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (status.isNotBlank()) {
                         Text(
                             status,

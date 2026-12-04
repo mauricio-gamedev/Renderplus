@@ -49,7 +49,8 @@ data class SceneObject(
     val emissionColor: String = "#FFFFFF",
     val emissionStrength: Float = 0f,
     val vertexWobble: Float = 0f,
-    val modifiers: List<SceneModifier> = emptyList()
+    val modifiers: List<SceneModifier> = emptyList(),
+    val editableMesh: EditableMesh? = null
 )
 
 data class SceneDocument(
@@ -99,6 +100,19 @@ data class SceneDocument(
 
     fun updateObject(id: String, transform: (SceneObject) -> SceneObject): SceneDocument =
         copy(objects = objects.map { item -> if (item.id == id) transform(item) else item })
+
+    fun makeObjectEditable(id: String): SceneDocument {
+        val target = objects.firstOrNull { it.id == id } ?: return this
+        if (target.editableMesh != null) return this
+        val mesh = EditableMesh.fromPrimitive(target.primitive)
+        return updateObject(id) { it.copy(editableMesh = mesh) }
+    }
+
+    fun updateEditableMesh(id: String, transform: (EditableMesh) -> EditableMesh): SceneDocument =
+        updateObject(id) { item ->
+            val mesh = item.editableMesh ?: EditableMesh.fromPrimitive(item.primitive)
+            item.copy(editableMesh = transform(mesh).validate())
+        }
 
     fun addLight(
         type: SceneLightType,

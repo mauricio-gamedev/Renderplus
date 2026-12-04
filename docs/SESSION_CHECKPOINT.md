@@ -173,14 +173,39 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - This recovery only protects the GLSL program initialization path. Physical-device verification is still required, and a crash unrelated to shader compilation would require the actual Logcat stack trace.
 
 ## 0.11.0 validation
-- GitHub Actions unit tests, debug APK assembly, and artifact upload are pending for the crash-recovery Preview. Do not distribute an APK before both build steps pass.
+- 0.11.0 crash-recovery Preview passed push run `47275179948` and pull-request run `47275186842` on commit `64b050902c482a088cd31720acedd90d3eed556f`. Unit tests, debug APK assembly and artifact upload completed successfully; the user confirmed the app now opens.
+
+
+## 0.12.0 AI response and modeling foundation
+- Added `NativePlanJsonParser` as a separate defensive provider adapter. It supports OpenAI-compatible response envelopes, JSON object content, content-part arrays, and message-level parsed-object fallback. Literal JSON `null` now produces an actionable message instead of the JSONObject conversion crash.
+- Null optional fields, `arguments: null`, JSON-string arguments, null operation entries, null shot entries, and optional strings/numbers/booleans are handled safely. Missing/invalid operations return readable validation errors.
+- Added live AI progress: animated planning states with phase labels, plus execution progress with completed/total count and current native action. Planning uses a prompt/scene snapshot and provider network work remains on IO; native geometry execution runs off the main thread and the completed scene is committed after the action plan executes.
+- Added editable polygon-mesh data (`MeshVertex`, `MeshFace`, `EditableMesh`) with topology validation and persisted face selections.
+- Added real topology conversion for Cube, Plane, Pyramid and Octahedron. Other primitives are rejected explicitly until their converters exist.
+- Added real geometry operations: region-aware selected-face extrusion (shared extruded vertices and side walls only at the region boundary), single-face inset (inner cap and border faces), fan triangulation, select-all faces, and individual/explicit face selection.
+- Added custom-mesh rendering to the OpenGL ES preview. Edited vertex/face geometry is drawn in the viewport and selected polygons receive a distinct amber highlight.
+- Added mesh-edit controls to the scene dock: MAKE EDITABLE, ALL FACES, NEXT FACE, EXTRUDE, INSET and TRIANGULATE.
+- Added AI native actions `make_editable_mesh`, `select_mesh_faces`, `extrude_mesh`, `inset_mesh`, and `subdivide_mesh` (currently fan triangulation). The AI scene inventory includes bounded face-index metadata.
+- Scene JSON schema advances to version 9 and persists editable vertex coordinates, face indices, and selected faces. Earlier scene versions load without an editable mesh until conversion.
+- Added tests for provider null responses and optional fields, null operation/shot entries, parsed-content fallback, custom topology, face selection, extrusion, inset, triangulation, and AI executor progress.
+- Bumped app to 0.12.0 / versionCode 12. The debug package uses unique suffix `.preview12` and label `Renderplus Preview 0.12` so it can install next to Preview 0.11 without deleting existing projects or credentials.
+
+## 0.12.0 honest scope boundaries
+- The screenshot error is a malformed/null model response. The new parser prevents the raw JSONObject null-conversion crash and displays a readable retry/provider-compatibility error; it cannot force every model to return a valid plan.
+- This is the first polygon topology-editing milestone, not a full modeling package. Current selection is face-based; vertex/edge selection and vertex transform tools are not implemented yet.
+- `subdivide_mesh` currently triangulates selected polygons around center vertices. It is not Catmull-Clark subdivision. Bevel, Solidify and Boolean geometry evaluation are still future work.
+- Only Cube, Plane, Pyramid and Octahedron convert to editable topology. Sphere, Icosphere, Cylinder, Cone, Torus and Capsule converters remain future work.
+- Sculpting, curves, UV unwrap/paint, imported image textures, material nodes, shadow maps, camera lens/Graph Editor, armatures, skin weights, IK, skeletal/facial animation, shape keys, physics, compositor/audio/video sequencing, MP4, GLB/glTF, and Godot export remain future roadmap work.
+- GitHub Actions and physical-device validation for 0.12.0 are pending.
+
 
 ## Exact next steps
-1. Validate 0.11.0 GitHub Actions unit tests, debug APK assembly and artifact upload; install Preview 0.11 beside Preview 0.10 and verify launch, renderer compatibility profile, textures, shader modes, lights, fog, AI creation, and save/reload on physical hardware.
-2. Add image-texture import, an editable UV unwrap/pack/paint workspace, and an offline texture/material asset library.
-3. Deliver editable mesh topology (vertex/edge/face selection), mesh operations, real Bevel/Subdivision/Solidify/Boolean modifier evaluation, curve objects and editable modifier parameters.
-4. Add collections, parenting, object constraints, full camera/lens controls and the F-curve Graph Editor.
-5. Add armatures, skin weights, IK, skeletal animation, shape keys and retargetable character motions.
-6. Add physics/simulation with deterministic preview bake/cache.
-7. Add shadow mapping, volumetric lighting, compositing, audio/video sequencing, final MP4 export and render presets.
-8. Add GLB/glTF import/export and the planned Godot handoff; then continue game-authoring components, visual logic and runtime.
+1. Validate 0.12.0 GitHub Actions tests, debug APK assembly and upload; install Preview 0.12 next to Preview 0.11 and test null-response handling, progress, polygon edits, save/reload, material rendering and startup on device.
+2. Expand mesh editing with vertex/edge selection and transforms, merge/weld/dissolve, bridge, loop cut/knife, normals, proportional editing and topology conversion for all primitives.
+3. Implement real Bevel/Catmull-Clark/Solidify/Boolean geometry, parameterized modifier stack, curves, Bezier/NURBS editing and conversion to meshes.
+4. Add image-texture import, editable UV unwrap/pack/paint, and offline texture/material asset library.
+5. Add collections, parenting, object constraints, camera/lens controls and F-curve Graph Editor.
+6. Add procedural character construction through native mesh tools, then armatures, skin weights, IK, skeletal animation, shape keys and retargetable character motions.
+7. Add physics/simulation with deterministic preview bake/cache.
+8. Add shadow mapping, volumetric lighting, compositing, audio/video sequencing, final MP4 export and render presets.
+9. Add GLB/glTF import/export and the planned Godot handoff; then continue game-authoring components, visual logic and runtime.

@@ -12,6 +12,9 @@ import io.astromg01.renderplus.scene.SceneLightType
 import io.astromg01.renderplus.scene.SceneRenderSettings
 import io.astromg01.renderplus.scene.SceneShaderPreset
 import io.astromg01.renderplus.scene.SceneTexturePreset
+import io.astromg01.renderplus.scene.EditableMesh
+import io.astromg01.renderplus.scene.MeshFace
+import io.astromg01.renderplus.scene.MeshVertex
 import io.astromg01.renderplus.scene.renderInstances
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -63,6 +66,8 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
     private val meshBuffers = mutableMapOf<PrimitiveType, FloatBuffer>()
     private val meshVertexCounts = mutableMapOf<PrimitiveType, Int>()
+    private data class EditableMeshBuffer(val mesh: EditableMesh, val buffer: FloatBuffer, val vertexCount: Int)
+    private val editableMeshBuffers = mutableMapOf<String, EditableMeshBuffer>()
     private lateinit var gridBuffer: FloatBuffer
     private var gridVertexCount = 0
     private var program = 0
@@ -232,6 +237,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
         meshBuffers.clear()
         meshVertexCounts.clear()
+        editableMeshBuffers.clear()
         PrimitiveType.values().forEach { primitive ->
             val data = when (primitive) {
                 PrimitiveType.CUBE -> createCubeMesh()
@@ -418,9 +424,22 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1f(wobbleHandle, 0f)
         GLES20.glDrawArrays(GLES20.GL_LINES, 0, gridVertexCount)
 
+        val activeEditableIds = sceneObjects.filter { it.visible && it.editableMesh != null }.map { it.id }.toSet()
+        editableMeshBuffers.keys.retainAll(activeEditableIds)
         sceneObjects.forEach { item ->
             if (!item.visible) return@forEach
-            val buffer = meshBuffers[item.primitive] ?: return@forEach
+            val editable = item.editableMesh
+            val custom = editable?.let { mesh ->
+                val cached = editableMeshBuffers[item.id]
+                if (cached == null || cached.mesh != mesh) {
+                    val data = buildEditableMesh(mesh)
+                    val next = EditableMeshBuffer(mesh, createBuffer(data), data.size / FLOATS_PER_VERTEX)
+                    editableMeshBuffers[item.id] = next
+                    next
+                } else cached
+            }
+            val buffer = custom?.buffer ?: meshBuffers[item.primitive] ?: return@forEach
+            val vertexCount = custom?.vertexCount ?: (meshVertexCounts[item.primitive] ?: 0)
             item.renderInstances().forEach { instance ->
                 buffer.position(0)
                 GLES20.glVertexAttribPointer(
@@ -477,7 +496,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 GLES20.glDrawArrays(
                     GLES20.GL_TRIANGLES,
                     0,
-                    meshVertexCounts[item.primitive] ?: 0
+                    vertexCount
                 )
             }
         }
@@ -486,6 +505,55 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(colorHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
         GLES20.glDisableVertexAttribArray(uvHandle)
+    }
+
+    private fun buildEditableMesh(mesh: EditableMesh): FloatArray {
+        val data = ArrayList<Float>()
+        val selected = mesh.selectedFaces.toSet()
+
+        fun emit(vertex: MeshVertex, normal: MeshVertex, highlighted: Boolean) {
+            data.add(vertex.x)
+            data.add(vertex.y)
+            data.add(vertex.z)
+            val color = if (highlighted) floatArrayOf(1f, 0.72f, 0.28f) else floatArrayOf(0.88f, 0.90f, 0.96f)
+            data.add(color[0])
+            data.add(color[1])
+            data.add(color[2])
+            data.add(normal.x)
+            data.add(normal.y)
+            data.add(normal.z)
+            val absoluteX = kotlin.math.abs(normal.x)
+            val absoluteY = kotlin.math.abs(normal.y)
+            val absoluteZ = kotlin.math.abs(normal.z)
+            val uv = when {
+                absoluteX >= absoluteY && absoluteX >= absoluteZ -> Pair((vertex.z + 1f) * 0.5f, (vertex.y + 1f) * 0.5f)
+                absoluteY >= absoluteX && absoluteY >= absoluteZ -> Pair((vertex.x + 1f) * 0.5f, (vertex.z + 1f) * 0.5f)
+                else -> Pair((vertex.x + 1f) * 0.5f, (vertex.y + 1f) * 0.5f)
+            }
+            data.add(uv.first)
+            data.add(uv.second)
+        }
+
+        mesh.faces.forEachIndexed { faceIndex, face ->
+            if (face.vertices.size < 3 || face.vertices.any { it !in mesh.vertices.indices }) return@forEachIndexed
+            val first = mesh.vertices[face.vertices[0]]
+            for (index in 1 until face.vertices.lastIndex) {
+                val second = mesh.vertices[face.vertices[index]]
+                val third = mesh.vertices[face.vertices[index + 1]]
+                val ab = second.minus(first)
+                val ac = third.minus(first)
+                val normal = MeshVertex(
+                    ab.y * ac.z - ab.z * ac.y,
+                    ab.z * ac.x - ab.x * ac.z,
+                    ab.x * ac.y - ab.y * ac.x
+                ).normalized()
+                val highlight = faceIndex in selected
+                emit(first, normal, highlight)
+                emit(second, normal, highlight)
+                emit(third, normal, highlight)
+            }
+        }
+        return data.toFloatArray()
     }
 
     private fun createPyramidMesh(): FloatArray {

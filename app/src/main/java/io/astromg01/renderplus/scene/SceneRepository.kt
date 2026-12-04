@@ -15,6 +15,18 @@ class SceneRepository(context: Context) {
 
         val objectsJson = JSONArray()
         document.objects.forEach { item ->
+            val meshJson = item.editableMesh?.let { mesh ->
+                JSONObject()
+                    .put("vertices", JSONArray().apply {
+                        mesh.vertices.forEach { vertex ->
+                            put(JSONArray().put(vertex.x.toDouble()).put(vertex.y.toDouble()).put(vertex.z.toDouble()))
+                        }
+                    })
+                    .put("faces", JSONArray().apply {
+                        mesh.faces.forEach { face -> put(JSONArray(face.vertices)) }
+                    })
+                    .put("selectedFaces", JSONArray(mesh.selectedFaces))
+            }
             objectsJson.put(
                 JSONObject()
                     .put("id", item.id)
@@ -39,6 +51,7 @@ class SceneRepository(context: Context) {
                     .put("emissionColor", item.emissionColor)
                     .put("emissionStrength", item.emissionStrength.toDouble())
                     .put("vertexWobble", item.vertexWobble.toDouble())
+                    .put("editableMesh", meshJson ?: JSONObject.NULL)
                     .put("modifiers", JSONArray().apply {
                         item.modifiers.forEach { modifier ->
                             put(
@@ -160,7 +173,7 @@ class SceneRepository(context: Context) {
 
         val root = JSONObject()
             .put("format", "renderplus-scene")
-            .put("version", 8)
+            .put("version", 9)
             .put("name", document.name)
             .put("objects", objectsJson)
             .put("lights", lightsJson)
@@ -221,6 +234,34 @@ class SceneRepository(context: Context) {
                             emissionColor = item.optString("emissionColor", "#FFFFFF"),
                             emissionStrength = item.optDouble("emissionStrength", 0.0).toFloat().coerceIn(0f, 12f),
                             vertexWobble = item.optDouble("vertexWobble", 0.0).toFloat().coerceIn(0f, 0.25f),
+                            editableMesh = item.optJSONObject("editableMesh")?.let { meshJson ->
+                                runCatching {
+                                    val vertexArray = meshJson.optJSONArray("vertices") ?: JSONArray()
+                                    val meshVertices = buildList {
+                                        for (vertexIndex in 0 until vertexArray.length()) {
+                                            val vertex = vertexArray.optJSONArray(vertexIndex) ?: continue
+                                            if (vertex.length() < 3) continue
+                                            add(
+                                                MeshVertex(
+                                                    vertex.optDouble(0, 0.0).toFloat(),
+                                                    vertex.optDouble(1, 0.0).toFloat(),
+                                                    vertex.optDouble(2, 0.0).toFloat()
+                                                )
+                                            )
+                                        }
+                                    }
+                                    val faceArray = meshJson.optJSONArray("faces") ?: JSONArray()
+                                    val meshFaces = buildList {
+                                        for (faceIndex in 0 until faceArray.length()) {
+                                            val face = faceArray.optJSONArray(faceIndex) ?: continue
+                                            add(MeshFace((0 until face.length()).map { face.optInt(it, -1) }))
+                                        }
+                                    }
+                                    val selectedArray = meshJson.optJSONArray("selectedFaces") ?: JSONArray()
+                                    val selectedFaces = (0 until selectedArray.length()).map { selectedArray.optInt(it, -1) }
+                                    EditableMesh(meshVertices, meshFaces, selectedFaces).validate()
+                                }.getOrNull()
+                            },
                             modifiers = (item.optJSONArray("modifiers") ?: JSONArray()).let { array ->
                                 buildList {
                                     for (modifierIndex in 0 until array.length()) {
