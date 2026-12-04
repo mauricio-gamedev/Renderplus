@@ -6,7 +6,19 @@ enum class PrimitiveType(val displayName: String) {
     CYLINDER("Cylinder"),
     PLANE("Plane"),
     CONE("Cone"),
-    TORUS("Torus")
+    TORUS("Torus"),
+    ICOSPHERE("Icosphere")
+}
+
+enum class SceneMaterialPreset(val title: String, val hex: String) {
+    DEFAULT("Default", "#FFFFFF"),
+    STONE("Stone", "#AAA9A2"),
+    SAND("Sand", "#D0AE77"),
+    MOSS("Moss", "#718B55"),
+    WATER("Water", "#4D9AA7"),
+    CRIMSON("Crimson", "#A94F58"),
+    VIOLET("Violet", "#8273B8"),
+    GOLD("Gold", "#D3A84F")
 }
 
 data class SceneObject(
@@ -23,7 +35,8 @@ data class SceneObject(
     val scaleX: Float = 1f,
     val scaleY: Float = 1f,
     val scaleZ: Float = 1f,
-    val visible: Boolean = true
+    val visible: Boolean = true,
+    val materialColor: String = "#FFFFFF"
 )
 
 data class SceneDocument(
@@ -73,6 +86,18 @@ data class SceneDocument(
 
     fun toggleVisibility(id: String): SceneDocument =
         updateObject(id) { it.copy(visible = !it.visible) }
+
+    fun renameObject(id: String, requestedName: String): SceneDocument {
+        val source = objects.firstOrNull { it.id == id } ?: return this
+        val baseName = requestedName.trim().ifBlank { source.name }
+        var uniqueName = baseName
+        var suffix = 2
+        while (objects.any { it.id != id && it.name.equals(uniqueName, ignoreCase = true) }) {
+            uniqueName = "$baseName $suffix"
+            suffix += 1
+        }
+        return updateObject(id) { it.copy(name = uniqueName) }
+    }
 
     fun removeObject(id: String): SceneDocument =
         copy(

@@ -257,6 +257,7 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
         GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvpMatrix, 0)
         GLES20.glUniform1f(selectedHandle, 0f)
+        GLES20.glUniform3f(materialTintHandle, 1f, 1f, 1f)
         GLES20.glDrawArrays(GLES20.GL_LINES, 0, gridVertexCount)
 
         sceneObjects.forEach { item ->

@@ -29,6 +29,7 @@ class SceneRepository(context: Context) {
                     .put("scaleY", item.scaleY.toDouble())
                     .put("scaleZ", item.scaleZ.toDouble())
                     .put("visible", item.visible)
+                    .put("materialColor", item.materialColor)
             )
         }
 
@@ -65,7 +66,7 @@ class SceneRepository(context: Context) {
 
         val root = JSONObject()
             .put("format", "renderplus-scene")
-            .put("version", 4)
+            .put("version", 5)
             .put("name", document.name)
             .put("objects", objectsJson)
             .put("animations", animationsJson)
@@ -110,7 +111,8 @@ class SceneRepository(context: Context) {
                             scaleX = item.optDouble("scaleX", 1.0).toFloat(),
                             scaleY = item.optDouble("scaleY", 1.0).toFloat(),
                             scaleZ = item.optDouble("scaleZ", 1.0).toFloat(),
-                            visible = item.optBoolean("visible", true)
+                            visible = item.optBoolean("visible", true),
+                            materialColor = item.optString("materialColor", "#FFFFFF")
                         )
                     )
                 }

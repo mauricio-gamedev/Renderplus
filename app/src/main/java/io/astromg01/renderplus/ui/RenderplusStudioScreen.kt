@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ import io.astromg01.renderplus.scene.AnimationClip
 import io.astromg01.renderplus.scene.AnimationPreset
 import io.astromg01.renderplus.scene.PrimitiveType
 import io.astromg01.renderplus.scene.SceneDocument
+import io.astromg01.renderplus.scene.SceneMaterialPreset
 import io.astromg01.renderplus.scene.SceneObject
 import io.astromg01.renderplus.scene.SceneRepository
 import io.astromg01.renderplus.scene.SceneResourcePreset
@@ -90,8 +92,57 @@ fun RenderplusStudioScreen() {
     var status by remember { mutableStateOf("Ready") }
     var preview by remember { mutableStateOf<RenderplusGLSurfaceView?>(null) }
     var showQuickBuild by remember { mutableStateOf(false) }
+    var showRenameObject by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
     var userScale by remember { mutableFloatStateOf(1f) }
+    var undoHistory by remember { mutableStateOf<List<SceneDocument>>(emptyList()) }
+    var redoHistory by remember { mutableStateOf<List<SceneDocument>>(emptyList()) }
+    var transformGestureActive by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    fun commitScene(next: SceneDocument) {
+        if (next != scene) {
+            undoHistory = (undoHistory + scene).takeLast(40)
+            redoHistory = emptyList()
+            transformGestureActive = false
+            scene = next
+        }
+    }
+
+    fun updateTransform(next: SceneDocument) {
+        if (next != scene) {
+            if (!transformGestureActive) {
+                undoHistory = (undoHistory + scene).takeLast(40)
+                redoHistory = emptyList()
+                transformGestureActive = true
+            }
+            scene = next
+        }
+    }
+
+    fun undoScene() {
+        val previous = undoHistory.lastOrNull() ?: return
+        redoHistory = (redoHistory + scene).takeLast(40)
+        undoHistory = undoHistory.dropLast(1)
+        transformGestureActive = false
+        scene = previous
+        if (selectedObjectId != null && previous.objects.none { it.id == selectedObjectId }) {
+            selectedObjectId = previous.objects.firstOrNull()?.id
+        }
+        status = "Undo"
+    }
+
+    fun redoScene() {
+        val next = redoHistory.lastOrNull() ?: return
+        undoHistory = (undoHistory + scene).takeLast(40)
+        redoHistory = redoHistory.dropLast(1)
+        transformGestureActive = false
+        scene = next
+        if (selectedObjectId != null && next.objects.none { it.id == selectedObjectId }) {
+            selectedObjectId = next.objects.firstOrNull()?.id
+        }
+        status = "Redo"
+    }
 
     val selectedObject = scene.objects.firstOrNull { it.id == selectedObjectId }
     val activeClip = scene.animations.firstOrNull { it.id == clipId }
@@ -140,11 +191,11 @@ fun RenderplusStudioScreen() {
             .background(StudioBackground)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        val automaticScale = (maxWidth / 860.dp).coerceIn(0.88f, 1f)
-        val uiScale = (automaticScale * userScale).coerceIn(0.82f, 1.16f)
+        val automaticScale = minOf(maxWidth / 860.dp, maxHeight / 470.dp).coerceIn(0.78f, 1f)
+        val uiScale = (automaticScale * userScale).coerceIn(0.78f, 1.12f)
         val dockWidth = (maxWidth * 0.22f).coerceIn(158.dp, 220.dp)
         val shelfWidth = 56.dp * uiScale
-        val timelineHeight = 98.dp * uiScale
+        val timelineHeight = (if (maxHeight < 430.dp) 86.dp else 98.dp) * uiScale
 
         Column(modifier = Modifier.fillMaxSize()) {
             StudioTopBar(
@@ -167,6 +218,9 @@ fun RenderplusStudioScreen() {
                         status = "Loading project…"
                         val loaded = withContext(Dispatchers.IO) { repository.load() }
                         scene = loaded
+                        undoHistory = emptyList()
+                        redoHistory = emptyList()
+                        transformGestureActive = false
                         selectedObjectId = loaded.objects.firstOrNull()?.id
                         clipId = loaded.animations.firstOrNull()?.id
                         playhead = 0
@@ -198,9 +252,13 @@ fun RenderplusStudioScreen() {
                 StudioToolShelf(
                     modifier = Modifier.width(shelfWidth).fillMaxHeight(),
                     uiScale = uiScale,
+                    undoEnabled = undoHistory.isNotEmpty(),
+                    redoEnabled = redoHistory.isNotEmpty(),
+                    onUndo = { undoScene() },
+                    onRedo = { redoScene() },
                     onAdd = { type ->
                         val updated = scene.addPrimitive(type)
-                        scene = updated
+                        commitScene(updated)
                         selectedObjectId = updated.objects.lastOrNull()?.id
                         status = "${type.displayName} added"
                     },
@@ -272,35 +330,46 @@ fun RenderplusStudioScreen() {
                         status = "${item.name} selected"
                     },
                     onToggleVisibility = { item ->
-                        scene = scene.toggleVisibility(item.id)
+                        commitScene(scene.toggleVisibility(item.id))
                         status = if (item.visible) "${item.name} hidden" else "${item.name} shown"
                     },
                     onTransform = { updated ->
                         val id = selectedObjectId
-                        if (id != null) scene = scene.updateObject(id) { updated }
+                        if (id != null) updateTransform(scene.updateObject(id) { updated })
+                    },
+                    onTransformFinished = { transformGestureActive = false },
+                    onMaterialColor = { color ->
+                        selectedObjectId?.let { id ->
+                            commitScene(scene.updateObject(id) { it.copy(materialColor = color) })
+                            status = "Material updated"
+                        }
+                    },
+                    onRename = {
+                        renameText = selectedObject?.name.orEmpty()
+                        showRenameObject = selectedObject != null
                     },
                     onDuplicate = {
                         selectedObjectId?.let { id ->
-                            scene = scene.duplicateObject(id)
+                            commitScene(scene.duplicateObject(id))
                             selectedObjectId = scene.objects.lastOrNull()?.id
                             status = "Object duplicated"
                         }
                     },
                     onResetTransform = {
                         selectedObjectId?.let { id ->
-                            scene = scene.updateObject(id) {
+                            commitScene(scene.updateObject(id) {
                                 it.copy(
                                     x = 0f, y = 0f, z = 0f,
                                     scale = 1f, scaleX = 1f, scaleY = 1f, scaleZ = 1f,
                                     rotationX = 0f, rotationY = 0f, rotationZ = 0f
                                 )
-                            }
+                            })
                             status = "Transform reset"
                         }
                     },
                     onDelete = {
                         selectedObjectId?.let { id ->
-                            scene = scene.removeObject(id)
+                            commitScene(scene.removeObject(id))
                             selectedObjectId = scene.objects.firstOrNull()?.id
                             status = "Object deleted"
                         }
@@ -321,7 +390,7 @@ fun RenderplusStudioScreen() {
                     if (isPlaying) isPlaying = false
                 },
                 onNewTake = {
-                    scene = scene.addAnimationClip()
+                    commitScene(scene.addAnimationClip())
                     clipId = scene.animations.lastOrNull()?.id
                     playhead = 0
                     isPlaying = false
@@ -331,7 +400,7 @@ fun RenderplusStudioScreen() {
                     val target = selectedObject
                     val clip = activeClip
                     if (target != null && clip != null) {
-                        scene = scene.addKeyframe(clip.id, target.id, playhead)
+                        commitScene(scene.addKeyframe(clip.id, target.id, playhead))
                         status = "Keyframe added at ${playhead}"
                     }
                 },
@@ -339,7 +408,7 @@ fun RenderplusStudioScreen() {
                     val target = selectedObject
                     val clip = activeClip
                     if (target != null && clip != null) {
-                        scene = scene.removeKeyframe(clip.id, target.id, playhead)
+                        commitScene(scene.removeKeyframe(clip.id, target.id, playhead))
                         status = "Keyframe removed at ${playhead}"
                     }
                 },
@@ -347,7 +416,7 @@ fun RenderplusStudioScreen() {
                     val target = selectedObject
                     val clip = activeClip
                     if (target != null && clip != null) {
-                        scene = scene.applyAnimationPreset(clip.id, target.id, preset)
+                        commitScene(scene.applyAnimationPreset(clip.id, target.id, preset))
                         playhead = 0
                         isPlaying = false
                         status = "${preset.title} applied to ${target.name}"
@@ -360,7 +429,39 @@ fun RenderplusStudioScreen() {
                 selectedName = selectedObject?.name ?: "Nothing selected",
                 clipName = activeClip?.name ?: "No take",
                 frame = playhead,
-                status = status
+                status = status,
+                uiScale = uiScale
+            )
+        }
+
+        if (showRenameObject) {
+            AlertDialog(
+                onDismissRequest = { showRenameObject = false },
+                title = { Text("Rename object", color = StudioText) },
+                text = {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        singleLine = true,
+                        label = { Text("Object name") }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        selectedObjectId?.let { id ->
+                            val next = scene.renameObject(id, renameText)
+                            commitScene(next)
+                            status = "Object renamed"
+                        }
+                        showRenameObject = false
+                    }) { Text("Rename", color = StudioAccent) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRenameObject = false }) {
+                        Text("Cancel", color = StudioMuted)
+                    }
+                },
+                containerColor = StudioPanel
             )
         }
 
@@ -378,7 +479,7 @@ fun RenderplusStudioScreen() {
                         SceneResourcePreset.values().forEach { preset ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth().clickable {
-                                    scene = scene.addResourcePreset(preset)
+                                    commitScene(scene.addResourcePreset(preset))
                                     selectedObjectId = scene.objects.lastOrNull()?.id
                                     showQuickBuild = false
                                     status = "${preset.title} generated"
@@ -501,6 +602,10 @@ private fun TinyAction(
 private fun StudioToolShelf(
     modifier: Modifier,
     uiScale: Float,
+    undoEnabled: Boolean,
+    redoEnabled: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     onAdd: (PrimitiveType) -> Unit,
     onQuickBuild: () -> Unit,
     onResetView: () -> Unit
@@ -525,12 +630,15 @@ private fun StudioToolShelf(
                     PrimitiveType.PLANE -> "▱"
                     PrimitiveType.CONE -> "△"
                     PrimitiveType.TORUS -> "◎"
+                    PrimitiveType.ICOSPHERE -> "⬡"
                 }
                 ShelfTool(symbol, type.displayName.uppercase(Locale.ROOT), uiScale, onClick = { onAdd(type) })
             }
             Spacer(modifier = Modifier.height(2.dp))
             ShelfTool("✦", "QUICK", uiScale, onClick = onQuickBuild, accent = true)
             ShelfTool("⌂", "VIEW", uiScale, onClick = onResetView)
+            ShelfTool("↶", "UNDO", uiScale, onClick = onUndo, enabled = undoEnabled)
+            ShelfTool("↷", "REDO", uiScale, onClick = onRedo, enabled = redoEnabled)
         }
     }
 }
@@ -541,17 +649,18 @@ private fun ShelfTool(
     label: String,
     uiScale: Float,
     onClick: () -> Unit,
-    accent: Boolean = false
+    accent: Boolean = false,
+    enabled: Boolean = true
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().height(40.dp * uiScale).clickable(onClick = onClick),
-        color = if (accent) Color(0xFF28344B) else Color(0xFF1B2230),
+        modifier = Modifier.fillMaxWidth().height(40.dp * uiScale).clickable(enabled = enabled, onClick = onClick),
+        color = if (accent) Color(0xFF28344B) else if (enabled) Color(0xFF1B2230) else Color(0xFF111722),
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, if (accent) Color(0xFF53658A) else Color(0xFF2B3547))
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(symbol, color = if (accent) Color(0xFF8EDBD2) else StudioAccent, fontSize = (15f * uiScale).sp, lineHeight = (16f * uiScale).sp)
-            Text(label, color = StudioText, fontSize = (8f * uiScale).sp, lineHeight = (9f * uiScale).sp, maxLines = 1, softWrap = false)
+            Text(symbol, color = if (accent) Color(0xFF8EDBD2) else if (enabled) StudioAccent else StudioMuted, fontSize = (15f * uiScale).sp, lineHeight = (16f * uiScale).sp)
+            Text(label, color = if (enabled) StudioText else StudioMuted, fontSize = (8f * uiScale).sp, lineHeight = (9f * uiScale).sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -566,6 +675,9 @@ private fun StudioSceneDock(
     onSelect: (SceneObject) -> Unit,
     onToggleVisibility: (SceneObject) -> Unit,
     onTransform: (SceneObject) -> Unit,
+    onTransformFinished: () -> Unit,
+    onMaterialColor: (String) -> Unit,
+    onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onResetTransform: () -> Unit,
     onDelete: () -> Unit
@@ -630,20 +742,52 @@ private fun StudioSceneDock(
             ) {
                 DockTitle("TRANSFORM", selectedObject?.name ?: "—", uiScale)
                 if (selectedObject != null) {
-                    StudioTransformSlider("X", selectedObject.x, -15f..15f, uiScale) { onTransform(selectedObject.copy(x = it)) }
-                    StudioTransformSlider("Y", selectedObject.y, -15f..15f, uiScale) { onTransform(selectedObject.copy(y = it)) }
-                    StudioTransformSlider("Z", selectedObject.z, -15f..15f, uiScale) { onTransform(selectedObject.copy(z = it)) }
-                    StudioTransformSlider("ROT X", selectedObject.rotationX, -360f..360f, uiScale) { onTransform(selectedObject.copy(rotationX = it)) }
-                    StudioTransformSlider("ROT Y", selectedObject.rotationY, -360f..360f, uiScale) { onTransform(selectedObject.copy(rotationY = it)) }
-                    StudioTransformSlider("ROT Z", selectedObject.rotationZ, -360f..360f, uiScale) { onTransform(selectedObject.copy(rotationZ = it)) }
-                    StudioTransformSlider("SIZE", selectedObject.scale, 0.05f..4f, uiScale) { onTransform(selectedObject.copy(scale = it)) }
-                    StudioTransformSlider("SCALE X", selectedObject.scaleX, 0.1f..4f, uiScale) { onTransform(selectedObject.copy(scaleX = it)) }
-                    StudioTransformSlider("SCALE Y", selectedObject.scaleY, 0.1f..4f, uiScale) { onTransform(selectedObject.copy(scaleY = it)) }
-                    StudioTransformSlider("SCALE Z", selectedObject.scaleZ, 0.1f..4f, uiScale) { onTransform(selectedObject.copy(scaleZ = it)) }
+                    StudioTransformSlider("X", selectedObject.x, -15f..15f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(x = it)) }
+                    StudioTransformSlider("Y", selectedObject.y, -15f..15f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(y = it)) }
+                    StudioTransformSlider("Z", selectedObject.z, -15f..15f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(z = it)) }
+                    StudioTransformSlider("ROT X", selectedObject.rotationX, -360f..360f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(rotationX = it)) }
+                    StudioTransformSlider("ROT Y", selectedObject.rotationY, -360f..360f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(rotationY = it)) }
+                    StudioTransformSlider("ROT Z", selectedObject.rotationZ, -360f..360f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(rotationZ = it)) }
+                    StudioTransformSlider("SIZE", selectedObject.scale, 0.05f..4f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(scale = it)) }
+                    StudioTransformSlider("SCALE X", selectedObject.scaleX, 0.1f..4f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(scaleX = it)) }
+                    StudioTransformSlider("SCALE Y", selectedObject.scaleY, 0.1f..4f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(scaleY = it)) }
+                    StudioTransformSlider("SCALE Z", selectedObject.scaleZ, 0.1f..4f, uiScale, onTransformFinished) { onTransform(selectedObject.copy(scaleZ = it)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                         TinyAction("DUP", onDuplicate, uiScale)
+                        TinyAction("NAME", onRename, uiScale)
                         TinyAction("RESET", onResetTransform, uiScale)
                         TinyAction("DEL", onDelete, uiScale)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DockTitle("MATERIAL", "PSX PALETTE", uiScale)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        SceneMaterialPreset.values().forEach { preset ->
+                            Column(
+                                modifier = Modifier.width(34.dp * uiScale).clickable {
+                                    onMaterialColor(preset.hex)
+                                },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(21.dp * uiScale),
+                                    color = colorFromHex(preset.hex),
+                                    shape = RoundedCornerShape(5.dp),
+                                    border = BorderStroke(
+                                        if (selectedObject.materialColor.equals(preset.hex, ignoreCase = true)) 2.dp else 1.dp,
+                                        if (selectedObject.materialColor.equals(preset.hex, ignoreCase = true)) StudioAccent else StudioBorder
+                                    )
+                                ) {}
+                                Text(
+                                    preset.title.uppercase(Locale.ROOT),
+                                    color = StudioMuted,
+                                    fontSize = (5.5f * uiScale).sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 } else {
                     Text("Select an object to edit transforms.", color = StudioMuted, fontSize = (8f * uiScale).sp)
@@ -670,6 +814,7 @@ private fun StudioTransformSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     uiScale: Float,
+    onValueChangeFinished: () -> Unit = {},
     onValueChange: (Float) -> Unit
 ) {
     Row(
@@ -680,6 +825,7 @@ private fun StudioTransformSlider(
         Slider(
             value = value.coerceIn(range),
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
             modifier = Modifier.weight(1f).height(23.dp * uiScale)
         )
@@ -801,16 +947,28 @@ private fun ViewportLabel(text: String, modifier: Modifier = Modifier, subdued: 
     }
 }
 
+private fun colorFromHex(value: String): Color {
+    val packed = value.removePrefix("#").toLongOrNull(16) ?: 0xFFFFFFL
+    val rgb = (packed and 0xFFFFFFL).toInt()
+    return Color(
+        red = ((rgb shr 16) and 0xFF) / 255f,
+        green = ((rgb shr 8) and 0xFF) / 255f,
+        blue = (rgb and 0xFF) / 255f,
+        alpha = 1f
+    )
+}
+
 @Composable
 private fun StudioStatusBar(
     objectCount: Int,
     selectedName: String,
     clipName: String,
     frame: Int,
-    status: String
+    status: String,
+    uiScale: Float
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().height(19.dp),
+        modifier = Modifier.fillMaxWidth().height(24.dp * uiScale),
         color = Color(0xFF11151D),
         border = BorderStroke(1.dp, Color(0xFF222B39))
     ) {
@@ -818,17 +976,17 @@ private fun StudioStatusBar(
             modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("SCENE", color = Color(0xFF8EDBD2), fontSize = 7.sp, fontWeight = FontWeight.Bold)
-            Text("  •  ${objectCount} OBJECTS", color = StudioMuted, fontSize = 7.sp)
+            Text("SCENE", color = Color(0xFF8EDBD2), fontSize = (8f * uiScale).sp, fontWeight = FontWeight.Bold)
+            Text("  •  ${objectCount} OBJECTS", color = StudioMuted, fontSize = (8f * uiScale).sp)
             Text(
                 "  •  ${selectedName}  •  ${clipName}  •  F${frame}",
                 modifier = Modifier.weight(1f),
                 color = StudioMuted,
-                fontSize = 7.sp,
+                fontSize = (8f * uiScale).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(status.uppercase(Locale.ROOT), color = Color(0xFF78869D), fontSize = 7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(status.uppercase(Locale.ROOT), color = Color(0xFF78869D), fontSize = (7f * uiScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
