@@ -149,7 +149,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Shader modes are fixed, native GLSL programs selected through material settings. The AI does not generate or compile custom shader source. The current surface model is a real-time diffuse/specular approximation, not a complete physically based renderer or node graph.
 - Directional, point and spot lights affect per-fragment shading; shadow maps, soft shadows, volumetric lights, HDR environment lighting and cinematic light rigs remain future work.
 - Mesh editing/topology, true bevel/subdivision/boolean geometry modifiers, curves, collection hierarchy, parenting/constraints, F-curve editor, armatures, skinning, bone animation, shape keys, physics, compositor, audio/video sequencing, MP4 export, GLB/glTF export and Godot handoff remain future work.
-- The 0.10.0 Actions run and APK build are pending.
+- The first 0.10.0 CI attempt (`47272620293`) compiled the app and ran 44 tests; one light deletion test failed because it tried to use an operation alias from a previous executor call. Aliases are scoped to one plan; subsequent plans must target a light by its persisted scene name or ID. The test now deletes `Red Warning Spot` by its scene name. A new CI run must validate the correction.
 
 ## 0.10.0 architecture roadmap
 - The ordered follow-up milestones are recorded in `docs/BLENDER_INSPIRED_ENGINE_ROADMAP.md`: editable mesh/topology/modifiers/curves; scene hierarchy and constraints; camera/lens and F-curve graph editing; armatures/skinning/character animation; physics and simulations; compositing/audio/video/MP4; GLB/glTF and Godot export.

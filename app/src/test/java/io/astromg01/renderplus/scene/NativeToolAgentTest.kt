@@ -485,7 +485,7 @@ class NativeToolAgentTest {
             NativeCreationPlan(
                 title = "Remove spotlight",
                 message = "",
-                operations = listOf(NativeToolAction(tool = "delete_light", target = "redSpot"))
+                operations = listOf(NativeToolAction(tool = "delete_light", target = "Red Warning Spot"))
             ),
             null
         )
