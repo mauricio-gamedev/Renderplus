@@ -36,7 +36,8 @@ data class SceneObject(
     val scaleY: Float = 1f,
     val scaleZ: Float = 1f,
     val visible: Boolean = true,
-    val materialColor: String = "#FFFFFF"
+    val materialColor: String = "#FFFFFF",
+    val modifiers: List<SceneModifier> = emptyList()
 )
 
 data class SceneDocument(
@@ -44,7 +45,8 @@ data class SceneDocument(
     val objects: List<SceneObject> = listOf(
         SceneObject(id = "cube-1", name = "Cube", x = 0f, y = 0f, z = 0f)
     ),
-    val animations: List<AnimationClip> = listOf(AnimationClip.starter())
+    val animations: List<AnimationClip> = listOf(AnimationClip.starter()),
+    val filmProject: FilmProject? = null
 ) {
     fun addPrimitive(type: PrimitiveType): SceneDocument {
         val nextNumber = nextObjectNumber()
@@ -87,6 +89,20 @@ data class SceneDocument(
     fun toggleVisibility(id: String): SceneDocument =
         updateObject(id) { it.copy(visible = !it.visible) }
 
+    fun toggleModifier(id: String, modifierType: SceneModifierType): SceneDocument =
+        updateObject(id) { item ->
+            val existing = item.modifiers.firstOrNull { it.type == modifierType }
+            if (existing == null) {
+                val modifier = when (modifierType) {
+                    SceneModifierType.MIRROR_X -> SceneModifier(SceneModifierType.MIRROR_X)
+                    SceneModifierType.ARRAY_X -> SceneModifier(SceneModifierType.ARRAY_X, count = 3, spacingX = 2.2f)
+                }
+                item.copy(modifiers = item.modifiers + modifier)
+            } else {
+                item.copy(modifiers = item.modifiers.filterNot { it.type == modifierType })
+            }
+        }
+
     fun renameObject(id: String, requestedName: String): SceneDocument {
         val source = objects.firstOrNull { it.id == id } ?: return this
         val baseName = requestedName.trim().ifBlank { source.name }
@@ -104,7 +120,12 @@ data class SceneDocument(
             objects = objects.filterNot { it.id == id },
             animations = animations.map { clip ->
                 clip.copy(keyframes = clip.keyframes.filterNot { it.objectId == id })
-            }
+            },
+            filmProject = filmProject?.copy(
+                shots = filmProject.shots.map { shot ->
+                    shot.copy(objectIds = shot.objectIds.filterNot { it == id })
+                }
+            )
         )
 
     fun addKeyframe(clipId: String, objectId: String, frame: Int): SceneDocument {

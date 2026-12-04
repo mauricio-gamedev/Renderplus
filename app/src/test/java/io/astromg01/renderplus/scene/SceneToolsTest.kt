@@ -37,6 +37,18 @@ class SceneToolsTest {
     }
 
     @Test
+    fun mirrorAndArrayModifiersCanBeToggledWithoutBakingGeometry() {
+        val scene = SceneDocument.starter()
+        val id = scene.objects.single().id
+        val modified = scene
+            .toggleModifier(id, SceneModifierType.MIRROR_X)
+            .toggleModifier(id, SceneModifierType.ARRAY_X)
+
+        assertEquals(6, modified.objects.single().renderInstances().size)
+        assertEquals(1, modified.objects.single().scale.toInt())
+    }
+
+    @Test
     fun materialTintCanBeChangedPerObject() {
         val scene = SceneDocument.starter()
         val item = scene.objects.single()

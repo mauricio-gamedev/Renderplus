@@ -5,6 +5,8 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import io.astromg01.renderplus.scene.PrimitiveType
 import io.astromg01.renderplus.scene.SceneObject
+import io.astromg01.renderplus.scene.CameraState
+import io.astromg01.renderplus.scene.renderInstances
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -97,6 +99,15 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         cameraTargetX = item.x
         cameraTargetY = item.y
         cameraTargetZ = item.z
+    }
+
+    fun setCameraState(state: CameraState) {
+        cameraYaw = state.yaw
+        cameraPitch = state.pitch.coerceIn(-80f, 80f)
+        cameraDistance = state.distance.coerceIn(2.5f, 60f)
+        cameraTargetX = state.targetX
+        cameraTargetY = state.targetY
+        cameraTargetZ = state.targetZ
     }
 
     fun resetCamera() {
@@ -267,43 +278,46 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         sceneObjects.forEach { item ->
             if (!item.visible) return@forEach
             val buffer = meshBuffers[item.primitive] ?: return@forEach
-            buffer.position(0)
-            GLES20.glVertexAttribPointer(
-                positionHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
-            )
-            buffer.position(3)
-            GLES20.glVertexAttribPointer(
-                colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
-            )
-            buffer.position(0)
+            item.renderInstances().forEach { instance ->
+                buffer.position(0)
+                GLES20.glVertexAttribPointer(
+                    positionHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
+                )
+                buffer.position(3)
+                GLES20.glVertexAttribPointer(
+                    colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, buffer
+                )
+                buffer.position(0)
 
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, item.x, item.y, item.z)
-            Matrix.rotateM(modelMatrix, 0, item.rotationX, 1f, 0f, 0f)
-            Matrix.rotateM(modelMatrix, 0, item.rotationY, 0f, 1f, 0f)
-            Matrix.rotateM(modelMatrix, 0, item.rotationZ, 0f, 0f, 1f)
-            Matrix.scaleM(
-                modelMatrix, 0,
-                item.scale * item.scaleX,
-                item.scale * item.scaleY,
-                item.scale * item.scaleZ
-            )
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, item.x + instance.offsetX, item.y, item.z)
+                Matrix.rotateM(modelMatrix, 0, item.rotationX, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, item.rotationY, 0f, 1f, 0f)
+                Matrix.rotateM(modelMatrix, 0, item.rotationZ, 0f, 0f, 1f)
+                val mirrorScale = if (instance.mirroredX) -1f else 1f
+                Matrix.scaleM(
+                    modelMatrix, 0,
+                    item.scale * item.scaleX * mirrorScale,
+                    item.scale * item.scaleY,
+                    item.scale * item.scaleZ
+                )
 
-            Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
-            Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
+                Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
+                Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
 
-            GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvpMatrix, 0)
-            GLES20.glUniform1f(
-                selectedHandle,
-                if (item.id == selectedObjectId) 1f else 0f
-            )
-            val tint = parseMaterialTint(item.materialColor)
-            GLES20.glUniform3f(materialTintHandle, tint[0], tint[1], tint[2])
-            GLES20.glDrawArrays(
-                GLES20.GL_TRIANGLES,
-                0,
-                meshVertexCounts[item.primitive] ?: 0
-            )
+                GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvpMatrix, 0)
+                GLES20.glUniform1f(
+                    selectedHandle,
+                    if (item.id == selectedObjectId) 1f else 0f
+                )
+                val tint = parseMaterialTint(item.materialColor)
+                GLES20.glUniform3f(materialTintHandle, tint[0], tint[1], tint[2])
+                GLES20.glDrawArrays(
+                    GLES20.GL_TRIANGLES,
+                    0,
+                    meshVertexCounts[item.primitive] ?: 0
+                )
+            }
         }
 
         GLES20.glDisableVertexAttribArray(positionHandle)

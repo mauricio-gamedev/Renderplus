@@ -33,6 +33,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,12 +56,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.astromg01.renderplus.ai.AiConnectionSettings
+import io.astromg01.renderplus.ai.AiConnectionStore
+import io.astromg01.renderplus.ai.AiFilmDirector
 import io.astromg01.renderplus.rendering.RenderplusGLSurfaceView
 import io.astromg01.renderplus.scene.AnimationClip
 import io.astromg01.renderplus.scene.AnimationPreset
+import io.astromg01.renderplus.scene.FilmProject
+import io.astromg01.renderplus.scene.FilmSceneBuilder
+import io.astromg01.renderplus.scene.CameraState
 import io.astromg01.renderplus.scene.PrimitiveType
 import io.astromg01.renderplus.scene.SceneDocument
 import io.astromg01.renderplus.scene.SceneMaterialPreset
+import io.astromg01.renderplus.scene.SceneModifierType
 import io.astromg01.renderplus.scene.SceneObject
 import io.astromg01.renderplus.scene.SceneRepository
 import io.astromg01.renderplus.scene.SceneResourcePreset
@@ -86,12 +94,24 @@ fun RenderplusStudioScreen() {
     val repository = remember(context) { SceneRepository(context) }
     var scene by remember { mutableStateOf(repository.load()) }
     var selectedObjectId by remember { mutableStateOf(scene.objects.firstOrNull()?.id) }
-    var clipId by remember { mutableStateOf(scene.animations.firstOrNull()?.id) }
+    var clipId by remember { mutableStateOf(scene.filmProject?.animationClipId ?: scene.animations.firstOrNull()?.id) }
     var playhead by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready") }
     var preview by remember { mutableStateOf<RenderplusGLSurfaceView?>(null) }
     var showQuickBuild by remember { mutableStateOf(false) }
+    var showFilmDirector by remember { mutableStateOf(false) }
+    var showAiConnection by remember { mutableStateOf(false) }
+    var showFilmShots by remember { mutableStateOf(false) }
+    var directorPrompt by remember { mutableStateOf("") }
+    var directorPlan by remember { mutableStateOf<FilmProject?>(null) }
+    var directorBusy by remember { mutableStateOf(false) }
+    var directorStatus by remember { mutableStateOf("") }
+    val aiConnectionStore = remember(context) { AiConnectionStore(context) }
+    var aiSettings by remember { mutableStateOf(aiConnectionStore.load().copy(apiKey = "")) }
+    var hasSavedAiKey by remember { mutableStateOf(aiConnectionStore.hasApiKey()) }
+    var connectionBusy by remember { mutableStateOf(false) }
+    var connectionStatus by remember { mutableStateOf("") }
     var showRenameObject by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     var userScale by remember { mutableFloatStateOf(1f) }
@@ -145,10 +165,42 @@ fun RenderplusStudioScreen() {
     }
 
     val selectedObject = scene.objects.firstOrNull { it.id == selectedObjectId }
+    val filmProject = scene.filmProject
     val activeClip = scene.animations.firstOrNull { it.id == clipId }
+        ?: filmProject?.animationClipId?.let { id -> scene.animations.firstOrNull { it.id == id } }
         ?: scene.animations.firstOrNull()
-    val animatedObjects = remember(scene.objects, activeClip, playhead) {
-        scene.animatedObjects(activeClip?.id, playhead)
+    val isFilmClip = filmProject?.animationClipId == activeClip?.id
+    val activeFilmShot = if (isFilmClip) {
+        filmProject?.shots?.firstOrNull {
+            playhead >= it.startFrame && playhead < it.endFrame
+        } ?: filmProject?.shots?.lastOrNull()?.takeIf { playhead >= it.endFrame }
+    } else null
+    val previewBaseObjects = remember(scene.objects, activeFilmShot, filmProject) {
+        when {
+            activeFilmShot != null -> {
+                val visibleIds = activeFilmShot.objectIds.toSet()
+                scene.objects.map { it.copy(visible = it.id in visibleIds) }
+            }
+            filmProject != null -> scene.objects.map { it.copy(visible = true) }
+            else -> scene.objects
+        }
+    }
+    val animatedObjects = remember(previewBaseObjects, activeClip, playhead) {
+        if (activeClip == null) previewBaseObjects else previewBaseObjects.map { activeClip.sample(it, playhead) }
+    }
+    val animatedCamera = activeClip?.sampleCamera(playhead)
+
+    LaunchedEffect(animatedCamera, preview, isFilmClip) {
+        if (isFilmClip && animatedCamera != null) {
+            preview?.updateCameraState(animatedCamera)
+        } else if (!isFilmClip) {
+            preview?.updateCameraState(CameraState())
+        }
+    }
+    LaunchedEffect(activeFilmShot?.id, filmProject?.animationClipId) {
+        if (activeFilmShot != null && clipId == filmProject?.animationClipId) {
+            selectedObjectId = activeFilmShot.objectIds.lastOrNull()
+        }
     }
 
     LaunchedEffect(isPlaying, activeClip?.id, activeClip?.framesPerSecond, activeClip?.endFrame, activeClip?.loop) {
@@ -222,7 +274,7 @@ fun RenderplusStudioScreen() {
                         redoHistory = emptyList()
                         transformGestureActive = false
                         selectedObjectId = loaded.objects.firstOrNull()?.id
-                        clipId = loaded.animations.firstOrNull()?.id
+                        clipId = loaded.filmProject?.animationClipId ?: loaded.animations.firstOrNull()?.id
                         playhead = 0
                         isPlaying = false
                         status = "Project loaded"
@@ -254,8 +306,15 @@ fun RenderplusStudioScreen() {
                     uiScale = uiScale,
                     undoEnabled = undoHistory.isNotEmpty(),
                     redoEnabled = redoHistory.isNotEmpty(),
+                    hasFilmProject = scene.filmProject != null,
                     onUndo = { undoScene() },
                     onRedo = { redoScene() },
+                    onOpenDirector = {
+                        directorPlan = null
+                        directorStatus = ""
+                        showFilmDirector = true
+                    },
+                    onOpenShots = { showFilmShots = true },
                     onAdd = { type ->
                         val updated = scene.addPrimitive(type)
                         commitScene(updated)
@@ -344,6 +403,16 @@ fun RenderplusStudioScreen() {
                             status = "Material updated"
                         }
                     },
+                    onToggleModifier = { type ->
+                        selectedObjectId?.let { id ->
+                            commitScene(scene.toggleModifier(id, type))
+                            status = if (scene.objects.firstOrNull { it.id == id }?.modifiers?.any { it.type == type } == true) {
+                                "${type.name.replace('_', ' ')} enabled"
+                            } else {
+                                "${type.name.replace('_', ' ')} removed"
+                            }
+                        }
+                    },
                     onRename = {
                         renameText = selectedObject?.name.orEmpty()
                         showRenameObject = selectedObject != null
@@ -384,6 +453,7 @@ fun RenderplusStudioScreen() {
                 playhead = playhead,
                 isPlaying = isPlaying,
                 uiScale = uiScale,
+                isFilmClip = isFilmClip,
                 onPlayPause = { isPlaying = !isPlaying },
                 onSeek = { frame ->
                     playhead = frame
@@ -462,6 +532,133 @@ fun RenderplusStudioScreen() {
                     }
                 },
                 containerColor = StudioPanel
+            )
+        }
+
+        if (showFilmDirector) {
+            FilmDirectorDialog(
+                prompt = directorPrompt,
+                onPromptChange = { directorPrompt = it },
+                plan = directorPlan,
+                busy = directorBusy,
+                status = directorStatus,
+                connected = hasSavedAiKey,
+                onOpenConnection = {
+                    showFilmDirector = false
+                    showAiConnection = true
+                },
+                onGenerate = {
+                    if (!hasSavedAiKey) {
+                        directorStatus = "Connect an AI provider first."
+                        showFilmDirector = false
+                        showAiConnection = true
+                    } else {
+                        scope.launch {
+                            directorBusy = true
+                            directorStatus = "Planning the short film with native Renderplus tools…"
+                            try {
+                                val settings = withContext(Dispatchers.IO) { aiConnectionStore.load() }
+                                val generated = withContext(Dispatchers.IO) {
+                                    AiFilmDirector.createFilmPlan(directorPrompt, settings)
+                                }
+                                directorPlan = generated
+                                directorStatus = "Plan ready: ${generated.shots.size} shots. Review it before building."
+                            } catch (error: Exception) {
+                                directorStatus = error.message ?: "Unable to generate the film plan."
+                            } finally {
+                                directorBusy = false
+                            }
+                        }
+                    }
+                },
+                onBuild = {
+                    val plan = directorPlan
+                    if (plan != null) {
+                        runCatching { FilmSceneBuilder.build(scene, plan) }
+                            .onSuccess { build ->
+                                commitScene(build.document)
+                                selectedObjectId = build.firstSelectedObjectId
+                                clipId = build.animationClipId
+                                playhead = 0
+                                isPlaying = false
+                                status = "Film built: ${plan.title}"
+                                showFilmDirector = false
+                            }
+                            .onFailure { directorStatus = it.message ?: "Unable to build film scenes." }
+                    }
+                },
+                onDismiss = { showFilmDirector = false }
+            )
+        }
+
+        if (showAiConnection) {
+            AiConnectionDialog(
+                settings = aiSettings,
+                onSettingsChange = { aiSettings = it },
+                hasSavedKey = hasSavedAiKey,
+                busy = connectionBusy,
+                status = connectionStatus,
+                onTest = {
+                    scope.launch {
+                        connectionBusy = true
+                        connectionStatus = "Testing API connection…"
+                        try {
+                            val candidate = aiSettings.copy(
+                                apiKey = aiSettings.apiKey.ifBlank { aiConnectionStore.load().apiKey }
+                            )
+                            withContext(Dispatchers.IO) {
+                                aiConnectionStore.save(candidate)
+                                AiFilmDirector.testConnection(candidate)
+                            }
+                            hasSavedAiKey = aiConnectionStore.hasApiKey()
+                            aiSettings = candidate.copy(apiKey = "")
+                            connectionStatus = "Connection successful."
+                        } catch (error: Exception) {
+                            connectionStatus = error.message ?: "Connection failed."
+                        } finally {
+                            connectionBusy = false
+                        }
+                    }
+                },
+                onSave = {
+                    scope.launch {
+                        connectionBusy = true
+                        try {
+                            val candidate = aiSettings.copy(
+                                apiKey = aiSettings.apiKey.ifBlank { aiConnectionStore.load().apiKey }
+                            )
+                            withContext(Dispatchers.IO) { aiConnectionStore.save(candidate) }
+                            hasSavedAiKey = aiConnectionStore.hasApiKey()
+                            aiSettings = candidate.copy(apiKey = "")
+                            connectionStatus = "Connection settings saved on this device."
+                            showAiConnection = false
+                            showFilmDirector = true
+                            directorStatus = if (hasSavedAiKey) "AI provider connected. Describe your short film." else "Add an API key to connect."
+                        } catch (error: Exception) {
+                            connectionStatus = error.message ?: "Unable to save connection settings."
+                        } finally {
+                            connectionBusy = false
+                        }
+                    }
+                },
+                onDismiss = { showAiConnection = false }
+            )
+        }
+
+        if (showFilmShots && filmProject != null) {
+            FilmShotsDialog(
+                project = filmProject,
+                onSelect = { shot ->
+                    val visibleIds = shot.objectIds.toSet()
+                    commitScene(scene.copy(objects = scene.objects.map { it.copy(visible = it.id in visibleIds) }))
+                    clipId = filmProject.animationClipId
+                    playhead = shot.startFrame
+                    selectedObjectId = shot.objectIds.lastOrNull()
+                    isPlaying = false
+                    status = "Shot: ${shot.title}"
+                    showFilmShots = false
+                },
+                onDismiss = { showFilmShots = false }
             )
         }
 
@@ -604,8 +801,11 @@ private fun StudioToolShelf(
     uiScale: Float,
     undoEnabled: Boolean,
     redoEnabled: Boolean,
+    hasFilmProject: Boolean,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onOpenDirector: () -> Unit,
+    onOpenShots: () -> Unit,
     onAdd: (PrimitiveType) -> Unit,
     onQuickBuild: () -> Unit,
     onResetView: () -> Unit
@@ -639,6 +839,8 @@ private fun StudioToolShelf(
             ShelfTool("⌂", "VIEW", uiScale, onClick = onResetView)
             ShelfTool("↶", "UNDO", uiScale, onClick = onUndo, enabled = undoEnabled)
             ShelfTool("↷", "REDO", uiScale, onClick = onRedo, enabled = redoEnabled)
+            ShelfTool("▶", "DIRECTOR", uiScale, onClick = onOpenDirector, accent = true)
+            if (hasFilmProject) ShelfTool("▤", "SHOTS", uiScale, onClick = onOpenShots)
         }
     }
 }
@@ -677,6 +879,7 @@ private fun StudioSceneDock(
     onTransform: (SceneObject) -> Unit,
     onTransformFinished: () -> Unit,
     onMaterialColor: (String) -> Unit,
+    onToggleModifier: (SceneModifierType) -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onResetTransform: () -> Unit,
@@ -789,6 +992,18 @@ private fun StudioSceneDock(
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DockTitle("MODIFIERS", "NON-DESTRUCTIVE", uiScale)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val mirrorActive = selectedObject.modifiers.any { it.type == SceneModifierType.MIRROR_X && it.enabled }
+                        val arrayActive = selectedObject.modifiers.any { it.type == SceneModifierType.ARRAY_X && it.enabled }
+                        TinyAction(if (mirrorActive) "MIRROR ✓" else "MIRROR X", { onToggleModifier(SceneModifierType.MIRROR_X) }, uiScale)
+                        TinyAction(if (arrayActive) "ARRAY ✓" else "ARRAY X3", { onToggleModifier(SceneModifierType.ARRAY_X) }, uiScale)
+                    }
+                    Text("Base object stays editable; modifiers are saved with the project.", color = StudioMuted, fontSize = (7f * uiScale).sp)
                 } else {
                     Text("Select an object to edit transforms.", color = StudioMuted, fontSize = (8f * uiScale).sp)
                 }
@@ -847,6 +1062,7 @@ private fun AnimationTimelinePanel(
     playhead: Int,
     isPlaying: Boolean,
     uiScale: Float,
+    isFilmClip: Boolean,
     onPlayPause: () -> Unit,
     onSeek: (Int) -> Unit,
     onNewTake: () -> Unit,
@@ -906,21 +1122,30 @@ private fun AnimationTimelinePanel(
                 val count = clip?.keyframes?.count { it.objectId == selectedObject?.id } ?: 0
                 Text("${count} KEYS", color = StudioMuted, fontSize = (7.5f * uiScale).sp)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                AnimationPreset.values().forEach { preset ->
-                    OutlinedButton(
-                        onClick = { onApplyPreset(preset) },
-                        enabled = selectedObject != null && clip != null,
-                        modifier = Modifier.height(24.dp * uiScale),
-                        contentPadding = PaddingValues(horizontal = 7.dp * uiScale, vertical = 0.dp),
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, StudioBorder)
-                    ) {
-                        Text(preset.title, color = StudioText, fontSize = (7.5f * uiScale).sp, maxLines = 1)
+            if (isFilmClip) {
+                Text(
+                    "FILM TAKE  •  object + camera tracks are driven by the storyboard",
+                    color = Color(0xFF8EDBD2),
+                    fontSize = (7f * uiScale).sp,
+                    maxLines = 1
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AnimationPreset.values().forEach { preset ->
+                        OutlinedButton(
+                            onClick = { onApplyPreset(preset) },
+                            enabled = selectedObject != null && clip != null,
+                            modifier = Modifier.height(24.dp * uiScale),
+                            contentPadding = PaddingValues(horizontal = 7.dp * uiScale, vertical = 0.dp),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, StudioBorder)
+                        ) {
+                            Text(preset.title, color = StudioText, fontSize = (7.5f * uiScale).sp, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -945,6 +1170,250 @@ private fun ViewportLabel(text: String, modifier: Modifier = Modifier, subdued: 
             maxLines = 1
         )
     }
+}
+
+@Composable
+private fun FilmDirectorDialog(
+    prompt: String,
+    onPromptChange: (String) -> Unit,
+    plan: FilmProject?,
+    busy: Boolean,
+    status: String,
+    connected: Boolean,
+    onOpenConnection: () -> Unit,
+    onGenerate: () -> Unit,
+    onBuild: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth(0.94f),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("FILM DIRECTOR", color = StudioText, fontWeight = FontWeight.Bold)
+                Text(
+                    if (connected) "AI connection ready" else "AI connection required",
+                    color = if (connected) Color(0xFF8EDBD2) else StudioMuted,
+                    fontSize = 10.sp
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().height(310.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Describe the story, mood, setting, characters and ending. The director returns a storyboard and calls only native Renderplus tools.",
+                    color = StudioMuted,
+                    fontSize = 11.sp
+                )
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = onPromptChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("What short film should Renderplus build?") },
+                    placeholder = { Text("A lonely explorer enters an abandoned PSX-era research facility…") },
+                    minLines = 3,
+                    maxLines = 5,
+                    enabled = !busy
+                )
+                Text(
+                    "No source code is generated. Only the written prompt is sent to your chosen AI provider; your current scene and project files are not uploaded.",
+                    color = StudioMuted,
+                    fontSize = 9.sp
+                )
+                if (status.isNotBlank()) {
+                    Text(status, color = if (status.contains("failed", true) || status.contains("unable", true) || status.contains("rejected", true)) Color(0xFFE09A9A) else StudioAccent, fontSize = 10.sp)
+                }
+                if (plan != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFF1A2231),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, StudioBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(plan.title, color = StudioText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(plan.logline, color = StudioMuted, fontSize = 10.sp)
+                            Text(
+                                "${plan.shots.size} SHOTS  •  ${plan.framesPerSecond} FPS  •  ${plan.width}×${plan.height}",
+                                color = Color(0xFF8EDBD2),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            plan.shots.forEachIndexed { index, shot ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "${(index + 1).toString().padStart(2, '0')}  ${shot.title}",
+                                        color = StudioText,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(shot.description, color = StudioMuted, fontSize = 9.sp)
+                                    Text(
+                                        "${shot.durationFrames / plan.framesPerSecond}s  •  ${shot.environment.title}  •  ${shot.animation.title}  •  ${shot.cameraMove.title}",
+                                        color = StudioAccent,
+                                        fontSize = 8.sp
+                                    )
+                                }
+                                if (index != plan.shots.lastIndex) {
+                                    Spacer(modifier = Modifier.fillMaxWidth().height(1.dp).background(StudioBorder))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onOpenConnection, enabled = !busy) {
+                    Text("AI SETTINGS", color = StudioAccent, fontSize = 10.sp)
+                }
+                TextButton(onClick = onGenerate, enabled = !busy && prompt.isNotBlank() && connected) {
+                    Text(if (busy) "PLANNING…" else "GENERATE PLAN", color = StudioAccent, fontSize = 10.sp)
+                }
+                TextButton(onClick = onBuild, enabled = !busy && plan != null) {
+                    Text("BUILD FILM", color = if (plan != null) Color(0xFF8EDBD2) else StudioMuted, fontSize = 10.sp)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text("CLOSE", color = StudioMuted, fontSize = 10.sp)
+            }
+        },
+        containerColor = StudioPanel
+    )
+}
+
+@Composable
+private fun AiConnectionDialog(
+    settings: AiConnectionSettings,
+    onSettingsChange: (AiConnectionSettings) -> Unit,
+    hasSavedKey: Boolean,
+    busy: Boolean,
+    status: String,
+    onTest: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("AI CONNECTION", color = StudioText, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().height(270.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    "OpenRouter is the default gateway. You can also use another OpenAI-compatible HTTPS endpoint.",
+                    color = StudioMuted,
+                    fontSize = 10.sp
+                )
+                OutlinedTextField(
+                    value = settings.baseUrl,
+                    onValueChange = { onSettingsChange(settings.copy(baseUrl = it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("API base URL") },
+                    singleLine = true,
+                    enabled = !busy
+                )
+                OutlinedTextField(
+                    value = settings.model,
+                    onValueChange = { onSettingsChange(settings.copy(model = it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Model ID") },
+                    placeholder = { Text("provider/model-name") },
+                    singleLine = true,
+                    enabled = !busy
+                )
+                OutlinedTextField(
+                    value = settings.apiKey,
+                    onValueChange = { onSettingsChange(settings.copy(apiKey = it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("API key") },
+                    placeholder = { Text(if (hasSavedKey) "Saved key retained when blank" else "Paste provider API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !busy
+                )
+                Text(
+                    "The key is encrypted with Android Keystore and is never written to the GitHub repository. Provider usage may incur charges under your provider account.",
+                    color = StudioMuted,
+                    fontSize = 9.sp
+                )
+                if (status.isNotBlank()) Text(status, color = StudioAccent, fontSize = 10.sp)
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                TextButton(onClick = onTest, enabled = !busy) {
+                    Text(if (busy) "CHECKING…" else "TEST", color = StudioAccent)
+                }
+                TextButton(onClick = onSave, enabled = !busy) {
+                    Text("SAVE", color = Color(0xFF8EDBD2))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text("CANCEL", color = StudioMuted)
+            }
+        },
+        containerColor = StudioPanel
+    )
+}
+
+@Composable
+private fun FilmShotsDialog(
+    project: FilmProject,
+    onSelect: (io.astromg01.renderplus.scene.FilmShot) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("STORYBOARD", color = StudioText, fontWeight = FontWeight.Bold)
+                Text(project.title, color = Color(0xFF8EDBD2), fontSize = 10.sp)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().height(290.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                project.shots.forEachIndexed { index, shot ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable { onSelect(shot) },
+                        color = Color(0xFF1A2231),
+                        shape = RoundedCornerShape(7.dp),
+                        border = BorderStroke(1.dp, StudioBorder)
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${(index + 1).toString().padStart(2, '0')}  ${shot.title}", color = StudioText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(shot.description, color = StudioMuted, fontSize = 9.sp)
+                            Text(
+                                "${shot.durationFrames / project.framesPerSecond}s  •  ${shot.cameraMove.title}  •  ${shot.environment.title}",
+                                color = StudioAccent,
+                                fontSize = 8.sp
+                            )
+                            Text("Tap to focus this shot in the viewport and timeline.", color = StudioMuted, fontSize = 8.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("CLOSE", color = StudioAccent) }
+        },
+        containerColor = StudioPanel
+    )
 }
 
 private fun colorFromHex(value: String): Color {

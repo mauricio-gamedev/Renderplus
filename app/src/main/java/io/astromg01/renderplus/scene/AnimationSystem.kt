@@ -47,7 +47,8 @@ data class AnimationClip(
     val endFrame: Int = 120,
     val framesPerSecond: Int = 24,
     val loop: Boolean = true,
-    val keyframes: List<AnimationKeyframe> = emptyList()
+    val keyframes: List<AnimationKeyframe> = emptyList(),
+    val cameraKeyframes: List<CameraKeyframe> = emptyList()
 ) {
     val durationSeconds: Float
         get() = (endFrame - startFrame).coerceAtLeast(1).toFloat() / framesPerSecond.coerceAtLeast(1)

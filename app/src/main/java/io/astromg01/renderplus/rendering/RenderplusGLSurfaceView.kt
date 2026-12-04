@@ -5,6 +5,7 @@ import android.opengl.GLSurfaceView
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import io.astromg01.renderplus.scene.SceneObject
+import io.astromg01.renderplus.scene.CameraState
 import kotlin.math.abs
 
 class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
@@ -48,6 +49,10 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
 
     fun focusObject(item: SceneObject?) {
         if (item != null) sceneRenderer.focusObject(item)
+    }
+
+    fun updateCameraState(state: CameraState) {
+        sceneRenderer.setCameraState(state)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
