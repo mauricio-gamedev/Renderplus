@@ -29,34 +29,23 @@ data class SceneObject(
 data class SceneDocument(
     val name: String = "Untitled Scene",
     val objects: List<SceneObject> = listOf(
-        SceneObject(
-            id = "cube-1",
-            name = "Cube",
-            x = 0f,
-            y = 0f,
-            z = 0f
-        )
-    )
+        SceneObject(id = "cube-1", name = "Cube", x = 0f, y = 0f, z = 0f)
+    ),
+    val animations: List<AnimationClip> = listOf(AnimationClip.starter())
 ) {
     fun addPrimitive(type: PrimitiveType): SceneDocument {
         val nextNumber = nextObjectNumber()
         val slot = objects.size + 1
         val column = (slot % 3) - 1
         val row = slot / 3
-
         val item = SceneObject(
             id = "${type.name.lowercase()}-$nextNumber",
-            name = if (objects.none { it.name == type.displayName }) {
-                type.displayName
-            } else {
-                "${type.displayName} $nextNumber"
-            },
+            name = if (objects.none { it.name == type.displayName }) type.displayName else "${type.displayName} $nextNumber",
             x = column * 2.15f,
             y = (row % 2) * 1.75f,
             z = -(row / 2) * 2.15f,
             primitive = type
         )
-
         return copy(objects = objects + item)
     }
 
@@ -70,7 +59,6 @@ data class SceneDocument(
             copyName = "$baseName $suffix"
             suffix++
         }
-
         val duplicate = source.copy(
             id = "${source.primitive.name.lowercase()}-$nextNumber",
             name = copyName,
@@ -81,20 +69,74 @@ data class SceneDocument(
     }
 
     fun updateObject(id: String, transform: (SceneObject) -> SceneObject): SceneDocument =
-        copy(objects = objects.map { item ->
-            if (item.id == id) transform(item) else item
-        })
+        copy(objects = objects.map { item -> if (item.id == id) transform(item) else item })
 
     fun toggleVisibility(id: String): SceneDocument =
         updateObject(id) { it.copy(visible = !it.visible) }
 
     fun removeObject(id: String): SceneDocument =
-        copy(objects = objects.filterNot { it.id == id })
+        copy(
+            objects = objects.filterNot { it.id == id },
+            animations = animations.map { clip ->
+                clip.copy(keyframes = clip.keyframes.filterNot { it.objectId == id })
+            }
+        )
+
+    fun addKeyframe(clipId: String, objectId: String, frame: Int): SceneDocument {
+        val item = objects.firstOrNull { it.id == objectId } ?: return this
+        return copy(animations = animations.map { clip ->
+            if (clip.id != clipId) clip else {
+                val key = AnimationKeyframe(
+                    objectId = objectId,
+                    frame = frame.coerceIn(clip.startFrame, clip.endFrame),
+                    transform = TransformState.from(item)
+                )
+                clip.copy(
+                    keyframes = (clip.keyframes.filterNot {
+                        it.objectId == objectId && it.frame == key.frame
+                    } + key).sortedWith(compareBy<AnimationKeyframe> { it.objectId }.thenBy { it.frame })
+                )
+            }
+        })
+    }
+
+    fun removeKeyframe(clipId: String, objectId: String, frame: Int): SceneDocument =
+        copy(animations = animations.map { clip ->
+            if (clip.id != clipId) clip else clip.copy(
+                keyframes = clip.keyframes.filterNot {
+                    it.objectId == objectId && it.frame == frame
+                }
+            )
+        })
+
+    fun applyAnimationPreset(clipId: String, objectId: String, preset: AnimationPreset): SceneDocument {
+        val item = objects.firstOrNull { it.id == objectId } ?: return this
+        val generated = preset.buildKeyframes(item)
+        return copy(animations = animations.map { clip ->
+            if (clip.id != clipId) clip else clip.copy(
+                endFrame = preset.durationFrames,
+                loop = preset.loops,
+                keyframes = (clip.keyframes.filterNot { it.objectId == objectId } + generated)
+                    .sortedWith(compareBy<AnimationKeyframe> { it.objectId }.thenBy { it.frame })
+            )
+        })
+    }
+
+    fun addAnimationClip(): SceneDocument {
+        val number = (animations.mapNotNull { it.id.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0) + 1
+        return copy(animations = animations + AnimationClip(
+            id = "take-$number",
+            name = "Take ${number.toString().padStart(2, '0')}"
+        ))
+    }
+
+    fun animatedObjects(clipId: String?, frame: Int): List<SceneObject> {
+        val clip = animations.firstOrNull { it.id == clipId } ?: return objects
+        return objects.map { item -> clip.sample(item, frame) }
+    }
 
     private fun nextObjectNumber(): Int =
-        (objects.mapNotNull {
-            it.id.substringAfterLast('-').toIntOrNull()
-        }.maxOrNull() ?: 0) + 1
+        (objects.mapNotNull { it.id.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0) + 1
 
     companion object {
         fun starter() = SceneDocument()
