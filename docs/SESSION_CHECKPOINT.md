@@ -60,6 +60,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Added animated camera keyframes to animation clips and the OpenGL preview camera.
 - Added non-destructive Mirror X and Array X3 modifiers. The base object remains editable; modifiers are persisted and expanded into render instances at draw time.
 - Added unit tests for camera interpolation, film-scene construction, shot references, and modifier render instances.
+- CI review: the initial 0.7.0 push and pull-request runs exposed a missing import for the `AnimationClip.sampleCamera` extension in the studio screen. The source now imports `scene.sampleCamera`; the latest Actions run is the validation source of truth.
 
 ## Honest scope boundaries
 - AI Director requires a provider API key and a model account with available usage. Provider calls can incur charges. No API key is bundled.
