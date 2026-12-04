@@ -109,6 +109,6 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
             x += event.getX(index)
             y += event.getY(index)
         }
-        return x / event.pointerCount, y / event.pointerCount
+        return Pair(x / event.pointerCount, y / event.pointerCount)
     }
 }
