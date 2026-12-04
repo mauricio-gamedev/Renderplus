@@ -30,8 +30,19 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
     @Volatile
     private var cameraDistance = 7.2f
 
+    @Volatile
+    private var cameraTargetX = 0f
+
+    @Volatile
+    private var cameraTargetY = 0f
+
+    @Volatile
+    private var cameraTargetZ = 0f
+
     private val meshBuffers = mutableMapOf<PrimitiveType, FloatBuffer>()
     private val meshVertexCounts = mutableMapOf<PrimitiveType, Int>()
+    private lateinit var gridBuffer: FloatBuffer
+    private var gridVertexCount = 0
     private var program = 0
     private var positionHandle = 0
     private var colorHandle = 0
@@ -56,14 +67,36 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
 
     fun zoomBy(factor: Float) {
         if (factor.isFinite() && factor > 0f) {
-            cameraDistance = (cameraDistance * factor).coerceIn(3.2f, 24f)
+            cameraDistance = (cameraDistance * factor).coerceIn(3.2f, 30f)
         }
+    }
+
+    fun pan(deltaX: Float, deltaY: Float, viewportHeight: Int) {
+        val pixels = viewportHeight.coerceAtLeast(1).toFloat()
+        val unitsPerPixel = cameraDistance * 1.35f / pixels
+        val yaw = Math.toRadians(cameraYaw.toDouble())
+        val pitch = Math.toRadians(cameraPitch.toDouble())
+        val moveRight = -deltaX * unitsPerPixel
+        val moveUp = deltaY * unitsPerPixel
+
+        val rightX = cos(yaw).toFloat()
+        val rightZ = -sin(yaw).toFloat()
+        val upX = (-sin(pitch) * sin(yaw)).toFloat()
+        val upY = cos(pitch).toFloat()
+        val upZ = (-sin(pitch) * cos(yaw)).toFloat()
+
+        cameraTargetX += moveRight * rightX + moveUp * upX
+        cameraTargetY += moveUp * upY
+        cameraTargetZ += moveRight * rightZ + moveUp * upZ
     }
 
     fun resetCamera() {
         cameraYaw = 0f
         cameraPitch = 12f
         cameraDistance = 7.2f
+        cameraTargetX = 0f
+        cameraTargetY = 0f
+        cameraTargetZ = 0f
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -82,6 +115,10 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
             meshBuffers[primitive] = createBuffer(data)
             meshVertexCounts[primitive] = data.size / FLOATS_PER_VERTEX
         }
+
+        val grid = createGridMesh()
+        gridBuffer = createBuffer(grid)
+        gridVertexCount = grid.size / FLOATS_PER_VERTEX
 
         val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
         val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
@@ -127,20 +164,36 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
         val yaw = Math.toRadians(cameraYaw.toDouble())
         val pitch = Math.toRadians(cameraPitch.toDouble())
         val distance = cameraDistance
-        val eyeX = (sin(yaw) * cos(pitch) * distance).toFloat()
-        val eyeY = (sin(pitch) * distance + 0.25).toFloat()
-        val eyeZ = (cos(yaw) * cos(pitch) * distance).toFloat()
+        val eyeX = cameraTargetX + (sin(yaw) * cos(pitch) * distance).toFloat()
+        val eyeY = cameraTargetY + (sin(pitch) * distance).toFloat()
+        val eyeZ = cameraTargetZ + (cos(yaw) * cos(pitch) * distance).toFloat()
 
         Matrix.setLookAtM(
             viewMatrix, 0,
             eyeX, eyeY, eyeZ,
-            0f, 0f, 0f,
+            cameraTargetX, cameraTargetY, cameraTargetZ,
             0f, 1f, 0f
         )
 
         GLES20.glUseProgram(program)
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glEnableVertexAttribArray(colorHandle)
+
+        // World grid and axis lines are drawn on the XZ ground plane below the primitives.
+        gridBuffer.position(0)
+        GLES20.glVertexAttribPointer(
+            positionHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer
+        )
+        gridBuffer.position(3)
+        GLES20.glVertexAttribPointer(
+            colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, gridBuffer
+        )
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.multiplyMM(modelViewMatrix, 0, viewMatrix, 0, modelMatrix, 0)
+        Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, modelViewMatrix, 0)
+        GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniform1f(selectedHandle, 0f)
+        GLES20.glDrawArrays(GLES20.GL_LINES, 0, gridVertexCount)
 
         sceneObjects.forEach { item ->
             val buffer = meshBuffers[item.primitive] ?: return@forEach
@@ -203,6 +256,36 @@ class ScenePreviewRenderer : GLSurfaceView.Renderer {
                 put(vertices)
                 position(0)
             }
+
+    private fun createGridMesh(): FloatArray {
+        val data = ArrayList<Float>()
+
+        fun vertex(x: Float, z: Float, color: FloatArray) {
+            data.add(x)
+            data.add(-1.035f)
+            data.add(z)
+            data.add(color[0])
+            data.add(color[1])
+            data.add(color[2])
+        }
+
+        fun line(x1: Float, z1: Float, x2: Float, z2: Float, color: FloatArray) {
+            vertex(x1, z1, color)
+            vertex(x2, z2, color)
+        }
+
+        val minor = floatArrayOf(0.16f, 0.19f, 0.25f)
+        for (coordinate in -12..12) {
+            if (coordinate == 0) continue
+            val value = coordinate.toFloat()
+            line(-12f, value, 12f, value, minor)
+            line(value, -12f, value, 12f, minor)
+        }
+
+        line(-12f, 0f, 12f, 0f, floatArrayOf(0.72f, 0.32f, 0.40f))
+        line(0f, -12f, 0f, 12f, floatArrayOf(0.34f, 0.62f, 0.82f))
+        return data.toFloatArray()
+    }
 
     private fun createCubeMesh(): FloatArray {
         val builder = MeshBuilder(floatArrayOf(0.40f, 0.52f, 0.98f))

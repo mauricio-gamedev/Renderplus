@@ -21,6 +21,9 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
     private var previousX = 0f
     private var previousY = 0f
     private var hasPreviousTouch = false
+    private var previousCentroidX = 0f
+    private var previousCentroidY = 0f
+    private var hasPreviousCentroid = false
 
     init {
         setEGLContextClientVersion(2)
@@ -45,33 +48,67 @@ class RenderplusGLSurfaceView(context: Context) : GLSurfaceView(context) {
                 previousX = event.x
                 previousY = event.y
                 hasPreviousTouch = true
+                hasPreviousCentroid = false
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                updateCentroid(event)
+                hasPreviousCentroid = true
                 hasPreviousTouch = false
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (!scaleDetector.isInProgress && event.pointerCount == 1 && hasPreviousTouch) {
-                    val deltaX = event.x - previousX
-                    val deltaY = event.y - previousY
-                    sceneRenderer.orbit(deltaX, deltaY)
-                }
-
-                if (event.pointerCount == 1) {
+                if (event.pointerCount >= 2) {
+                    val centroid = centroid(event)
+                    if (hasPreviousCentroid) {
+                        sceneRenderer.pan(
+                            centroid.first - previousCentroidX,
+                            centroid.second - previousCentroidY,
+                            height
+                        )
+                    }
+                    previousCentroidX = centroid.first
+                    previousCentroidY = centroid.second
+                    hasPreviousCentroid = true
+                    hasPreviousTouch = false
+                } else if (!scaleDetector.isInProgress && hasPreviousTouch) {
+                    sceneRenderer.orbit(event.x - previousX, event.y - previousY)
+                    previousX = event.x
+                    previousY = event.y
+                } else if (event.pointerCount == 1) {
                     previousX = event.x
                     previousY = event.y
                     hasPreviousTouch = true
-                } else {
-                    hasPreviousTouch = false
                 }
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                hasPreviousCentroid = false
+                hasPreviousTouch = false
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 hasPreviousTouch = false
+                hasPreviousCentroid = false
             }
         }
 
         return true
+    }
+
+    private fun updateCentroid(event: MotionEvent) {
+        val value = centroid(event)
+        previousCentroidX = value.first
+        previousCentroidY = value.second
+    }
+
+    private fun centroid(event: MotionEvent): Pair<Float, Float> {
+        var x = 0f
+        var y = 0f
+        for (index in 0 until event.pointerCount) {
+            x += event.getX(index)
+            y += event.getY(index)
+        }
+        return x / event.pointerCount, y / event.pointerCount
     }
 }
