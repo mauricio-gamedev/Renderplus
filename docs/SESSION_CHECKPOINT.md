@@ -136,7 +136,7 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Added built-in material controls to the scene dock for texture preset, shader preset, texture scale/strength, roughness, metallic response, plus controls to add directional/point/spot lights and toggle fog.
 - Expanded NativeToolCatalog/NativeToolExecutor with configure_material, add_light, update_light, delete_light, and configure_render_settings. The AI now receives current material/light/render settings in the scene inventory.
 - SceneRepository schema advanced to version 8 and persists all surface settings, lights and render environment. Earlier projects load with defaults.
-- Added tests for material assignment, invalid material rejection, light create/update/delete, and environment fog/vertex wobble. NativeToolAgentTest now contains 15 tests.
+- Added tests for material assignment, invalid material rejection, light create/update/delete, film build followed by material/light operations, environment fog/vertex wobble, and the four-enabled-light guard. NativeToolAgentTest now contains 17 tests.
 - Bumped Android app version to 0.10.0 / versionCode 10. The debug package uses application ID suffix `.preview10` and label `Renderplus Preview 0.10`, so it can be installed next to older Preview packages without uninstalling them.
 
 ## 0.10.0 preview installation note
@@ -149,7 +149,9 @@ Renderplus is an Android-first creation studio for 3D modeling, animation, scene
 - Shader modes are fixed, native GLSL programs selected through material settings. The AI does not generate or compile custom shader source. The current surface model is a real-time diffuse/specular approximation, not a complete physically based renderer or node graph.
 - Directional, point and spot lights affect per-fragment shading; shadow maps, soft shadows, volumetric lights, HDR environment lighting and cinematic light rigs remain future work.
 - Mesh editing/topology, true bevel/subdivision/boolean geometry modifiers, curves, collection hierarchy, parenting/constraints, F-curve editor, armatures, skinning, bone animation, shape keys, physics, compositor, audio/video sequencing, MP4 export, GLB/glTF export and Godot handoff remain future work.
-- The first 0.10.0 CI attempt (`47272620293`) compiled the app and ran 44 tests; one light deletion test failed because it tried to use an operation alias from a previous executor call. Aliases are scoped to one plan; subsequent plans must target a light by its persisted scene name or ID. The test now deletes `Red Warning Spot` by its scene name. A new CI run must validate the correction.
+- The first 0.10.0 CI attempt (`47272620293`) compiled the app and ran 44 tests; one light deletion test failed because it tried to use an operation alias from a previous executor call. Aliases are scoped to one plan; subsequent plans must target a light by its persisted scene name or ID. The test now deletes `Red Warning Spot` by its scene name.
+- Final validation commit `195aab844dc349d1c053e0cff0a10ce14873108d` passed both push run `47272945267` and pull-request run `47272952523`; unit tests, debug APK assembly, and artifact upload succeeded.
+- Artifact `renderplus-debug-apk` ID `15812321173` contains the 0.10.0 Preview APK. Physical-device shader/runtime rendering, low-end performance, and save/reload verification remain pending.
 
 ## 0.10.0 architecture roadmap
 - The ordered follow-up milestones are recorded in `docs/BLENDER_INSPIRED_ENGINE_ROADMAP.md`: editable mesh/topology/modifiers/curves; scene hierarchy and constraints; camera/lens and F-curve graph editing; armatures/skinning/character animation; physics and simulations; compositing/audio/video/MP4; GLB/glTF and Godot export.
